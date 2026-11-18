@@ -12,6 +12,7 @@ sys.path.insert(0, str(TEST_DIR))
 sys.path.insert(0, str(TEST_DIR.parent))
 
 import main
+from combat import Attack, HEAVY_ZOMBIE_APPEARANCE, Zombie
 from combat_visual import CombatVisual, METADATA_PATH
 import test_combat_visual_r2a as combat_fixture
 
@@ -84,6 +85,20 @@ class AttackWalkSpriteTests(unittest.TestCase):
                     self.assertTrue(self.visual.draw_attack(attack, 100, 200, 0))
                     image.clip_draw.assert_called_with(cell * 96, 0, 96, 96,
                                                        100.0, 264.0, 192.0, 192.0)
+
+    def test_delivery_contact_pose_uses_more_of_the_same_recovery_window(self):
+        image = self.visual.images["attack_stationary_front_right"]
+        for appearance, contact_end, recovery_start in (("regular", .32, .33),
+                                                         (HEAVY_ZOMBIE_APPEARANCE, .34, .35)):
+            attack = Attack(0, "front_right", landed=True, stationary_swing=True)
+            attack.hit_targets = (Zombie(150, 200, appearance=appearance),)
+            for elapsed, cell in ((.24, 6), (contact_end, 6), (recovery_start, 14), (.659, 13)):
+                with self.subTest(appearance=appearance, elapsed=elapsed):
+                    attack.elapsed = elapsed
+                    self.assertTrue(self.visual.draw_attack(attack, 100, 200, 0))
+                    self.assertEqual(image.clip_draw.call_args.args[0], cell * 96)
+            attack.elapsed = .66
+            self.assertFalse(self.visual.draw_attack(attack, 100, 200, 0))
 
     def test_locked_fr_uses_legacy_walk_cells_on_the_new_clock(self):
         boundaries = (0, .06, .12, .18, .24, .285, .33, .38, .43, .485, .54, .60, .66)

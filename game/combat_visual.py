@@ -112,6 +112,12 @@ class CombatVisual:
         source_name = stationary if use_stationary else self._attack_source(attack.facing)
         if source_name not in self.metadata:
             return None
+        if (use_stationary and not unarmed and getattr(attack, "stationary_swing", False)
+                and getattr(attack, "hit_targets", ()) and attack.hit_time <= elapsed < attack.duration):
+            # Give the authored contact pose more time by using part of the visual recovery.
+            pause = .050 if attack.heavy_impact else .026
+            recovery = attack.duration - attack.hit_time
+            elapsed = attack.hit_time + max(0.0, elapsed - attack.hit_time - pause) * recovery / (recovery - pause)
         for index, frame in enumerate(self.metadata[source_name]["frames"]):
             start, end = frame["start"], frame["end"]
             if locked and not use_stationary:

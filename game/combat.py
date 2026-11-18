@@ -127,6 +127,12 @@ class Attack:
     stationary_swing: bool = field(default=False, kw_only=True)
     unarmed: bool = field(default=False, kw_only=True)
     hit_targets: tuple[Zombie, ...] = field(default=(), init=False)
+    primary_target: Zombie | None = field(default=None, init=False)
+
+    @property
+    def heavy_impact(self) -> bool:
+        return len(self.hit_targets) > 1 or any(
+            not zombie.alive or zombie.appearance == HEAVY_ZOMBIE_APPEARANCE for zombie in self.hit_targets)
 
     @property
     def uses_stationary_swing(self) -> bool:
@@ -411,6 +417,7 @@ class CombatWorld:
                 if self.bat_uses_left and (object_hit or hits):
                     self.bat_uses_left -= 1
             attack.hit_targets = hits
+            attack.primary_target = primary
             attack.landed = bool(hits)
             for hit in hits:
                 hit.hp = max(0, hit.hp - BAT_DAMAGE)

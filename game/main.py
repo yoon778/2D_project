@@ -1970,25 +1970,35 @@ class Renderer:
         if not 0.0 <= elapsed < HIT_MARK_DURATION:
             return
         progress = elapsed / HIT_MARK_DURATION
-        alpha = round(255 * min(1.0, (1.0 - progress) / .8) ** 2)
-        spread = round(3 * progress)
-        away_x, away_y = math.cos(attack.angle), math.sin(attack.angle)
-        # Keep the spark above the courier's silhouette when the target is behind it.
-        height = 57 + 39 * max(0, away_y) if zombie.alive else 18
-        x = round(x + 8 * scale * away_x)
+        alpha = round(245 * (1.0 - progress) ** 1.5)
+        away_x, away_y = math.cos(attack.angle), math.sin(attack.angle) * self.ground_scale()
+        direction_length = math.hypot(away_x, away_y)
+        away_x, away_y = away_x / direction_length, away_y / direction_length
+        height = 68 + 12 * max(0, away_y) if zombie.alive else 21
+        x = round(x - 7 * scale * away_x)
         y = round(y + scale * height)
+        strong = not attack.unarmed and attack.heavy_impact
+        size = 1.25 if strong else .65 if attack.unarmed else 1.0
+        rays = ((1, 0, 9), (.5, .85, 7), (.5, -.85, 7))
+        if strong:
+            rays += ((-.3, .65, 4), (-.3, -.65, 4))
+        gap = size * (2 + 7 * progress)
 
         def draw_hit():
-            highlight = (*WHITE, alpha)
-            gold = (*ORANGE, alpha)
-            p.draw_line(x - 10 - spread, y + 4 + spread, x - 4 - spread, y + 2 + spread, *gold)
-            p.draw_line(x - 2 - spread, y + 5 + spread, x - 3 - spread, y + 9 + spread, *highlight)
-            p.draw_line(x + 4 + spread, y + 3 + spread, x + 9 + spread, y + 6 + spread, *gold)
-            p.draw_line(x + 4 + spread, y - 2 - spread, x + 8 + spread, y - 4 - spread, *highlight)
-            if progress < .45:
-                p.draw_rectangle(x - 1, y - 1, x + 1, y + 1, *highlight, filled=True)
+            highlight = (255, 222, 165, alpha)
+            if progress < .32:
+                core = 2 if strong else 1
+                p.draw_rectangle(x - core, y, x + core, y, *highlight, filled=True)
+                p.draw_rectangle(x, y - core, x, y + core, *highlight, filled=True)
+            for index, (forward, side, length) in enumerate(rays):
+                dx = forward * away_x - side * away_y
+                dy = forward * away_y + side * away_x
+                tip = gap + size * length * (1.0 - progress * .6)
+                color = highlight if index == 0 else (*ORANGE, alpha)
+                p.draw_line(round(x + dx * gap), round(y + dy * gap),
+                            round(x + dx * tip), round(y + dy * tip), *color)
 
-        self.draw_lit_region((x - 13, y - 7, 27, 20), draw_hit, row_spans=row_spans)
+        self.draw_lit_region((x - 22, y - 22, 45, 45), draw_hit, row_spans=row_spans)
 
     def draw(self, player, walls, target, focused=True):
         self._draw_scene(player, walls, target, focused)
@@ -2954,18 +2964,23 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 cue_time = STATIONARY_SWING_SOUND_DELAY - 1e-9
                 swing_sound_due = strike is world.attack and strike_elapsed < cue_time <= strike.elapsed
             strike_landed = strike is not None and strike.landed and not was_landed
-            heavy_hit = strike_landed and (len(strike.hit_targets) > 1
-                                           or any(not zombie.alive for zombie in strike.hit_targets))
+            heavy_hit = strike_landed and strike.heavy_impact
+            listener = (player.x, player.y)
+            impact_pan = 0.0
             strength = 0
             hit_angle = None
+            if strike_landed and strike.primary_target is not None:
+                impact_position = (strike.primary_target.x, strike.primary_target.y)
+                impact_pan = sound_position(listener, impact_position)[1] * .6
+                if delivery_run:
+                    dx, dy = impact_position[0] - player.x, impact_position[1] - player.y
+                    hit_angle = math.atan2(dy, dx) if dx or dy else strike.angle
             if player_hit:
                 strength = 4
+                hit_angle = None
             elif strike_landed:
                 strength = 1 if bare_strike else 5 if delivery_run and heavy_hit else 3
-                if delivery_run:
-                    hit_angle = strike.angle
             renderer.update_shake(dt if active and not reset_requested else math.inf, strength, hit_angle=hit_angle)
-            listener = (player.x, player.y)
             enemy_audio = []
             listening_at_corner = (delivery_run and hearing_active
                                    and math.dist(listener, REAR_ALLEY_LISTEN_POINT) <= REAR_ALLEY_LISTEN_RADIUS)
@@ -3033,11 +3048,9 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 if audio_active and swing_sound_due:
                     zombie_audio.play_bat_swing()
                 if strike_landed and bare_strike:
-                    zombie_audio.play_fist_hit()
+                    zombie_audio.play_fist_hit(pan=impact_pan)
                 elif strike_landed:
-                    heavy_impact = heavy_hit or any(zombie.appearance == HEAVY_ZOMBIE_APPEARANCE
-                                                    for zombie in strike.hit_targets)
-                    zombie_audio.play_zombie_hit(heavy=heavy_impact)
+                    zombie_audio.play_zombie_hit(heavy=heavy_hit, pan=impact_pan)
                 if bat_broke:
                     zombie_audio.play_bat_break()
                 if player_hit:

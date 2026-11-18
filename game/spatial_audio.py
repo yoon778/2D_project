@@ -569,15 +569,15 @@ class ZombieAudio:
     def play_bat_break(self):
         self._play_effect(_BAT_BREAK_SOUND, 0.0)
 
-    def play_fist_hit(self):
-        self._play_effect(_FIST_HIT_SOUND, 0.0)
+    def play_fist_hit(self, *, pan=0.0):
+        self._play_effect(_FIST_HIT_SOUND, 0.0, pan=pan)
 
     def play_cabinet_open(self, distance, *, pan=0.0):
         self._play_effect(_CABINET_SOUND, distance, pan=pan)
 
-    def play_zombie_hit(self, *, heavy=False):
+    def play_zombie_hit(self, *, heavy=False, pan=0.0):
         kind = _HEAVY_ZOMBIE_HIT_SOUND if heavy and _HEAVY_ZOMBIE_HIT_SOUND in self._sounds else _ZOMBIE_HIT_SOUND
-        self._play_effect(kind, 0.0)
+        self._play_effect(kind, 0.0, pan=pan)
 
     def update_player_steps(self, distance, *, sprinting, sneaking):
         if not math.isfinite(distance) or distance <= 0:
