@@ -128,10 +128,10 @@ BUS_STOP = DeliveryStop("정류장", (2290.0, 1860.0))
 SHOP_TERMINAL_STOP = DeliveryStop("동쪽 정류장", (3985.0, 2195.0))
 MANAGEMENT_STOP = DeliveryStop("관리실 뒤편", (2545.0, 1422.0))
 REPAIR_DESK_STOP = DeliveryStop("정비 접수대", (1180.0, 751.0))
-PARTS_DEPOT_STOP = DeliveryStop("부품 보관소", (1532.0, 1020.0))
+PARTS_DEPOT_STOP = DeliveryStop("부품 보관소", (2135.0, 1380.0))
 SHIPPING_OFFICE_STOP = DeliveryStop("출고 사무실", (790.0, 860.0))
-COLD_STORAGE_STOP = DeliveryStop("냉장 창고", (1220.0, 938.0))
-SHELTER_SUPPLY_STOP = DeliveryStop("대피소 보급실", (1000.0, 805.0))
+COLD_STORAGE_STOP = DeliveryStop("냉장 창고", (1480.0, 1530.0))
+SHELTER_SUPPLY_STOP = DeliveryStop("대피소 보급실", (1000.0, 1375.0))
 
 
 @dataclass(frozen=True)
@@ -211,7 +211,7 @@ DELIVERY_CONTRACTS = (
 REPAIR_ROUND_TRIP = DeliveryContract(
     "정비창 왕복", "철문 지름길이나 서쪽 우회로를 골라 두 곳 배달하고 트럭 복귀", "보통",
     REPAIR_DESK_STOP.position,
-    ((820, 520), (865, 570), (1390, 1090), (1590, 1158), (80, 700), (1245, 310)),
+    ((820, 520), (865, 570), (1390, 1090), (1590, 1158), (80, 700), (1245, 310), (2040, 1470), (2480, 1480)),
     (REPAIR_DESK_STOP, PARTS_DEPOT_STOP),
     player_start=_DISTRICT_PLAYER_START, pickup=_DISTRICT_TRUCK_DOOR, return_point=_DISTRICT_TRUCK_DOOR,
     truck_position=_DISTRICT_TRUCK_POSITION, number=1, layout=REPAIR_YARD, preview_file="01-repair-yard.png",
@@ -220,7 +220,8 @@ REPAIR_ROUND_TRIP = DeliveryContract(
 WAREHOUSE_ROUND_TRIP = DeliveryContract(
     "물류창고 왕복", "방송으로 좀비를 유인하거나 조용히 우회해 두 곳 배달하고 트럭 복귀", "어려움",
     SHIPPING_OFFICE_STOP.position,
-    ((870, 650), (907, 692), (1260, 620), (1085, 975), (1590, 823), (174, 725)),
+    ((870, 650), (907, 692), (1260, 620), (1085, 975), (1590, 823), (174, 725),
+     (1638, 1420), (1885, 1220)),
     (SHIPPING_OFFICE_STOP, COLD_STORAGE_STOP),
     player_start=_DISTRICT_PLAYER_START, pickup=_DISTRICT_TRUCK_DOOR, return_point=_DISTRICT_TRUCK_DOOR,
     truck_position=_DISTRICT_TRUCK_POSITION, number=2, layout=WAREHOUSE, preview_file="02-warehouse.png",
@@ -228,7 +229,7 @@ WAREHOUSE_ROUND_TRIP = DeliveryContract(
 )
 SHELTER_ROUND_TRIP = DeliveryContract(
     "대피소 실내 배달", "대피소 안 보급실에 택배를 전달하고 트럭으로 돌아오기", "보통",
-    SHELTER_SUPPLY_STOP.position, ((1170, 390), (480, 570), (1450, 755), (1150, 665)),
+    SHELTER_SUPPLY_STOP.position, ((1170, 390), (480, 570), (1450, 755), (1150, 1235), (1860, 1245)),
     (SHELTER_SUPPLY_STOP,), player_start=(1005.0, 144.0), pickup=(980.0, 144.0), return_point=(980.0, 144.0),
     truck_position=(980.0, 110.0), number=3, layout=INTERIOR_DELIVERY, preview_file="03-shelter.png",
     bat_max_uses=8, weapon_pickup=(624.0, 482.0),

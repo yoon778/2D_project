@@ -58,12 +58,16 @@ def ground(layout, *, base, asphalt, alley, edge, shoulder, stripe, warehouse=Fa
 
     room = layout.interior
     if room is not None:
-        rect(644, 467, 1370, 1033, (124, 127, 114))
-        rect(689, 495, 1326, 1000, (111, 116, 110))
-        for x in range(692, 1326, 80):
-            rect(x, 495, x + 2, 1000, (101, 107, 102))
-        for y in range(498, 1000, 74):
-            rect(689, y, 1326, y + 4, (101, 107, 102))
+        left, bottom = room.x, room.y
+        right, top = left + room.width, bottom + room.depth
+        rect(left - 116, bottom - 83, right + 130, top + 103, (124, 127, 114))
+        apron = (left - 71, bottom - 55, right + 86, top + 70)
+        x0, y0, x1, y1 = apron
+        rect(*apron, (111, 116, 110))
+        for x in range(x0 + 3, x1, 80):
+            rect(x, y0, x + 2, y1, (101, 107, 102))
+        for y in range(y0 + 3, y1, 74):
+            rect(x0, y, x1, y + 4, (101, 107, 102))
     elif warehouse:
         for x in range(100, width, 140):
             rect(x, 210, x + 2, height, (103, 116, 122))

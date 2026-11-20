@@ -12,7 +12,8 @@ class ShelterCabinetTests(unittest.TestCase):
         self.assertTrue(world.skip_route_sequence())
         if collect_parcel:
             self.assertTrue(world.interact())
-        world.player.x, world.player.y = (1138, 738)
+        x, y = world.cabinet_position
+        world.player.x, world.player.y = (x, y - 26)
         return world
 
     @staticmethod
@@ -27,7 +28,8 @@ class ShelterCabinetTests(unittest.TestCase):
         world.player.x, world.player.y = world.destination
         self.assertTrue(world.interact())
         self.assertTrue(world.returning)
-        world.player.x, world.player.y = (1138, 738)
+        x, y = world.cabinet_position
+        world.player.x, world.player.y = (x, y - 26)
         self.assertEqual(world.interaction_candidate, "search_cabinet")
         self.assertTrue(self.hold(world, .65, pressed=True))
 
@@ -35,7 +37,8 @@ class ShelterCabinetTests(unittest.TestCase):
         for cancel in ({"held": False}, {"moving": True}, {"damaged": True}):
             with self.subTest(cancel=cancel):
                 world = self.shelter()
-                listener = Zombie(1138, 717)
+                x, y = world.cabinet_position
+                listener = Zombie(x, y - 47)
                 world.zombies = [listener]
                 self.assertFalse(self.hold(world, .30, pressed=True))
                 self.assertGreater(world.interaction_progress, 0)
@@ -58,7 +61,7 @@ class ShelterCabinetTests(unittest.TestCase):
         self.assertIsNone(behind_shelf.heard_at)
         self.assertTrue(self.hold(world, .01))
         self.assertTrue(world.cabinet_open)
-        self.assertEqual(world.cabinet_weapon_pickup, (1108, 750))
+        self.assertEqual(world.cabinet_weapon_pickup, world.contract.layout.cabinet_weapon_position)
         self.assertEqual(behind_shelf.heard_at, world.cabinet_position)
         self.assertIsNone(too_far.heard_at)
         behind_shelf.heard_at = None
@@ -67,20 +70,24 @@ class ShelterCabinetTests(unittest.TestCase):
 
     def test_search_respects_room_and_line_of_sight_and_shelf_still_collides(self):
         world = self.shelter()
-        wall = Wall(1132, 747, 12, 6)
+        x, y = world.cabinet_position
+        wall = Wall(x - 6, y - 17, 12, 6)
         world.walls.append(wall)
         self.assertIsNone(world.interaction_candidate)
         world.walls.remove(wall)
         move_player(world.player, 0, 1, 1, world.walls, world_size=world.world_size)
-        self.assertEqual(world.player.y, 780 - PLAYER_RADIUS)
-        world.player.x, world.player.y = (1138, 549)
+        shelf = next(wall for wall in world.walls
+                     if wall.texture == "interior-shelf" and wall.x < x < wall.x + wall.width)
+        self.assertEqual(world.player.y, shelf.y - PLAYER_RADIUS)
+        world.player.x, world.player.y = (x, world.contract.layout.interior.y - 1)
         self.assertFalse(world.can_search_cabinet())
 
     def test_spares_are_independent_and_reset_restores_sealed_cabinet(self):
         world = self.shelter()
         outside_spare = world.weapon_pickup
         self.assertTrue(self.hold(world, .65, pressed=True))
-        world.player.x, world.player.y = (1095, 746)
+        x, y = world.cabinet_weapon_pickup
+        world.player.x, world.player.y = (x - 13, y - 4)
         self.assertTrue(world.pick_up_weapon())
         self.assertIsNone(world.cabinet_weapon_pickup)
         self.assertEqual(world.weapon_pickup, outside_spare)

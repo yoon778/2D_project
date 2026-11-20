@@ -343,33 +343,35 @@ class CombatSpriteTests(unittest.TestCase):
         world = DeliveryWorld()
         self.assertTrue(world.select_playable_contract(3))
         room = world.contract.layout.interior
-        zombie = Zombie(1080, 690)
+        zombie = Zombie(room.x + 320, room.y + 140)
         world.zombies = [zombie]
         visual = SimpleNamespace(zombie_contains=Mock(return_value=True))
         renderer = main.Renderer.__new__(main.Renderer)
-        renderer.camera = (0, 0)
+        renderer.camera = (room.x, room.y)
         renderer.delivery = world
         renderer._building_fades = {}
         renderer.reset_building_fades()
         front = next(wall for wall in world.walls if getattr(wall, "texture", None) == "interior-wall"
                      and wall.y == room.y and wall.x == room.door_bounds[1])
 
-        cursor_x, foot_y = main.world_to_screen(zombie.x, zombie.y)
+        cursor_x, foot_y = main.world_to_screen(zombie.x, zombie.y, renderer.camera)
         cursor_y = main.WINDOW_HEIGHT - 1 - (foot_y + 30)
-        world.player = Player(1000, 525)
-        target = main.mouse_target(world, visual, cursor_x, cursor_y, building_opacity=renderer.building_opacity)
-        self.assertEqual(target, main.sdl_to_world(cursor_x, cursor_y))
+        world.player = Player(sum(room.door_bounds) / 2, room.y - 25)
+        target = main.mouse_target(world, visual, cursor_x, cursor_y, camera=renderer.camera,
+                                   building_opacity=renderer.building_opacity)
+        self.assertEqual(target, main.sdl_to_world(cursor_x, cursor_y, renderer.camera))
 
-        world.player.y = 590
+        world.player.y = room.y + 40
         renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_OUT)
         self.assertEqual(renderer._roof_opacity, 0)
         self.assertEqual(renderer.building_opacity(front), 0)
-        self.assertEqual(main.mouse_target(world, visual, cursor_x, cursor_y, building_opacity=renderer.building_opacity),
+        self.assertEqual(main.mouse_target(world, visual, cursor_x, cursor_y, camera=renderer.camera,
+                                           building_opacity=renderer.building_opacity),
                          (zombie.x, zombie.y))
         self.assertIn(front, renderer.light_walls(world.walls))
-        self.assertTrue(wall_blocks((1080, 520), (1080, 630), front))
+        self.assertTrue(wall_blocks((zombie.x, room.y - 30), (zombie.x, room.y + 80), front))
 
-        world.player.y = 525
+        world.player.y = room.y - 25
         renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_IN)
         self.assertEqual(renderer._roof_opacity, 1)
         self.assertEqual(renderer.building_opacity(front), 1)

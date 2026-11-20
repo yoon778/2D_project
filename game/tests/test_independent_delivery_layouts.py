@@ -25,6 +25,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
         self.assertEqual(tuple(PLAYABLE_CONTRACTS), (1, 2, 3, 4))
         world = self.select(1)
         first = world.contract.layout
+        self.assertEqual(world.world_size, (2800, 1750))
         self.assertFalse(world.select_playable_contract(5))
         self.assertIs(world.contract.layout, first)
         self.assertTrue(world.select_playable_contract(2))
@@ -32,17 +33,32 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
         self.assertNotEqual(first.roads, second.roads)
         self.assertNotEqual(first.walls, second.walls)
         self.assertNotEqual(first.ground_file, second.ground_file)
-        self.assertEqual(world.world_size, (2000, 1350))
+        self.assertEqual(world.world_size, (2420, 1850))
         self.assertIs(world.roads, second.roads)
         self.assertIsNone(world.gate)
         self.assertTrue(world.select_playable_contract(3))
         self.assertIs(world.contract, SHELTER_ROUND_TRIP)
+        self.assertEqual(world.world_size, (2700, 1900))
         self.assertIsNotNone(world.contract.layout.interior)
         self.assertTrue(world.select_playable_contract(4))
         self.assertIs(world.contract, SHOP_ROUND_TRIP)
         self.assertIs(world.roads, SHOP_TOWN_ROADS)
         self.assertEqual(world.world_size, (4600, 2700))
         self.assertIsNotNone(world.bridge_puzzle)
+
+    def test_expanded_districts_connect_the_farther_delivery_stops(self):
+        for number, minimum in ((1, 800), (2, 800), (3, 1000)):
+            with self.subTest(contract=number):
+                world = self.select(number)
+                world.skip_route_sequence()
+                stops = world.contract.stops
+                start = stops[0].position if len(stops) > 1 else world.contract.pickup
+                target = stops[-1].position
+                self.assertTrue(target[0] > 2000 or target[1] > 1350)
+                route = find_route(start, target, world.walls, world.world_size)
+                self.assertTrue(route)
+                distance = sum(math.dist(a, b) for a, b in zip((start, *route), route))
+                self.assertGreater(distance, minimum)
 
     def test_terminal_extension_connects_two_roads_and_preserves_last_delivery(self):
         terminal = SHOP_TERMINAL_STOP.position
@@ -72,8 +88,11 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
 
     def test_shelter_walls_preserve_collision_and_visibility_beside_the_door(self):
         world = self.select(3)
-        solid_wall = (910, 510), (910, 620)
-        through_door = (1000, 510), (1000, 620)
+        room = world.contract.layout.interior
+        door_center = sum(room.door_bounds) / 2
+        wall_x = room.door_bounds[0] - 40
+        solid_wall = (wall_x, room.y - 40), (wall_x, room.y + 70)
+        through_door = (door_center, room.y - 40), (door_center, room.y + 70)
         self.assertFalse(can_walk_direct(*solid_wall, world.walls))
         self.assertTrue(any(wall_blocks(*solid_wall, wall) for wall in world.walls))
         self.assertTrue(can_walk_direct(*through_door, world.walls))
@@ -84,7 +103,11 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
         def sneak_to(world, point):
             dx, dy = point[0] - world.player.x, point[1] - world.player.y
             distance = math.hypot(dx, dy)
-            world.update(distance / SNEAK_SPEED, dx / distance, dy / distance, sneak=True)
+            remaining = distance / SNEAK_SPEED
+            while remaining > 1e-10:
+                frame = min(remaining, 0.05)
+                world.update(frame, dx / distance, dy / distance, sneak=True)
+                remaining -= frame
             self.assertAlmostEqual(world.player.x, point[0])
             self.assertAlmostEqual(world.player.y, point[1])
 
@@ -94,12 +117,14 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
                 self.assertTrue(world.skip_route_sequence())
                 self.hold(world, "pickup", 0.50)
                 stop, = world.contract.stops
-                self.assertTrue(world.contract.layout.interior.contains(stop.position))
+                layout = world.contract.layout
+                self.assertTrue(layout.interior.contains(stop.position))
+                self.assertGreater(math.dist(world.pickup, stop.position), 1200)
                 self.assertFalse(world.can_interact())
 
                 approach = (1000, 185)
-                direct = ((1000, 345), (1000, 506))
-                access = world.contract.layout.detour_routes[0] if detour else direct
+                direct = ((1000, 345), (1000, layout.interior.y - 70))
+                access = layout.detour_routes[0] if detour else direct
                 for point in (approach, *access, stop.position):
                     sneak_to(world, point)
                 self.hold(world, "deliver", 1.00)
@@ -191,3 +216,9 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
         self.assertGreater(guard.x, start_x)
         detour, = world.contract.layout.detour_routes
         self.assertTrue(all(can_walk_direct(a, b, world.walls) for a, b in zip(detour, detour[1:])))
+
+        cold_storage = world.contract.stops[-1].position
+        north = ((1220, 850), (1220, 1080), (1320, 1080), (1320, 1205), (1320, 1530), cold_storage)
+        east = ((1320, 1205), (1770, 1205), (1770, 1608), (1480, 1608), cold_storage)
+        for route in (north, east):
+            self.assertTrue(all(can_walk_direct(a, b, world.walls) for a, b in zip(route, route[1:])))
