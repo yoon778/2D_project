@@ -88,13 +88,14 @@ class ShelterWeaponTests(unittest.TestCase):
         primary = Zombie(1035, 320, stun_remaining=2)
         secondary = Zombie(1028, 329, stun_remaining=2)
         too_far = Zombie(1038, 320, stun_remaining=2)
-        outside_noise = Zombie(1180, 320, stun_remaining=2)
-        world.zombies = [secondary, too_far, primary, outside_noise]
+        edge_listener = Zombie(1135, 320, stun_remaining=2)
+        outside_noise = Zombie(1136, 320, stun_remaining=2)
+        world.zombies = [secondary, too_far, primary, edge_listener, outside_noise]
         self.assertTrue(world.start_attack(stationary_swing=True))
         self.assertTrue(world.attack.unarmed)
         self.assertFalse(world.attack.uses_stationary_swing)
         self.assertEqual((world.attack.hit_time, world.attack.duration), (0.16, 0.42))
-        self.assertEqual(too_far.heard_at, (1000, 320))
+        self.assertEqual(edge_listener.heard_at, (1000, 320))
         self.assertIsNone(outside_noise.heard_at)
         world.update(0.159)
         self.assertEqual(primary.hp, 5)
@@ -102,7 +103,7 @@ class ShelterWeaponTests(unittest.TestCase):
         self.assertEqual(world.attack.hit_targets, (primary,))
         self.assertEqual(primary.stun_remaining, 0.24)
         self.assertIsNone(primary.recoil_angle)
-        self.assertEqual([zombie.hp for zombie in world.zombies], [5, 5, 4, 5])
+        self.assertEqual([zombie.hp for zombie in world.zombies], [5, 5, 4, 5, 5])
         world.update(0.26)
         self.assertIsNone(world.attack)
 

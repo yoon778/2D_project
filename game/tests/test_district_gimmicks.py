@@ -223,9 +223,10 @@ class DistrictGimmickTests(unittest.TestCase):
         self.assertTrue(self.hold(.50))
         patrols = [zombie for zombie in world.zombies if zombie.patrol_points]
         self.assertEqual(len(patrols), 2)
-        self.walk((2280, 907), sneak=True)
+        door_x, door_y = world.contract.truck_door_position
+        self.walk((door_x - 10, door_y), sneak=True)
         self.assertTrue(world.pick_up_bottle())
-        for point in ((2200, 907), (2200, 875), (2053, 875)):
+        for point in ((2383, door_y), (2383, 875), (2053, 875)):
             self.walk(point, sneak=True)
         self.assertTrue(world.throw_bottle((1758, 872)))
         world.update(28 / 30)

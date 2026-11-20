@@ -94,8 +94,9 @@ _PARKING_SHUTTER_POSITION = (2142, 1255)
 _PARKING_LURE_POSITION = (2355, 1380)
 _PARKING_BOTTLE_POSITION = (2110, 1230)
 _BRIDGE_SOUTHEAST_ZOMBIE_START = (2898, 1274)
-_SHOP_TRUCK_POSITION = (2290.0, 873.0)
-_SHOP_TRUCK_DOOR = (2290.0, 907.0)
+# Leave a walkable passage between the truck and the house to its south.
+_SHOP_TRUCK_POSITION = (2290.0, 917.0)
+_SHOP_TRUCK_DOOR = (2290.0, 951.0)
 _DISTRICT_TRUCK_POSITION = (960.0, 110.0)
 _DISTRICT_TRUCK_DOOR = (960.0, 144.0)
 _DISTRICT_PLAYER_START = (985.0, 144.0)
@@ -177,7 +178,7 @@ SHOP_ROUND_TRIP = DeliveryContract(
     SHOP_STOP.position,
     (*_ROUND_TRIP_SHOP_STARTS, (2020, 1335), (2370, 1465), _BRIDGE_SOUTHEAST_ZOMBIE_START, *_BUS_ZOMBIE_STARTS),
     (SHOP_STOP, MANAGEMENT_STOP, BUS_STOP),
-    player_start=(2315.0, 907.0), pickup=_SHOP_TRUCK_DOOR, return_point=_SHOP_TRUCK_DOOR,
+    player_start=(2315.0, 951.0), pickup=_SHOP_TRUCK_DOOR, return_point=_SHOP_TRUCK_DOOR,
     truck_position=_SHOP_TRUCK_POSITION, number=4, preview_file="04-bridge.png",
     bat_max_uses=10, weapon_pickup=(2636.0, 1128.0),
 )
@@ -595,7 +596,8 @@ class DeliveryWorld(CombatWorld):
         self.cabinet_open = False
         self.cabinet_weapon_pickup = None
         if layout is None and self.contract.return_point is not None:
-            self.bottle_pickups.append((2276, 902))
+            x, y = self.contract.return_point
+            self.bottle_pickups.append((x - 14, y - 5))
         if has_parking:
             self.bottle_pickups.append(_PARKING_BOTTLE_POSITION)
             if not has_bridge:

@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from delivery import DeliveryWorld
+from delivery import DeliveryWorld, INTERACTION_RANGE
 import play_hud
 
 
@@ -190,6 +190,31 @@ class PlayHUDTests(unittest.TestCase):
         self.assertTrue(self.world.skip_route_sequence())
         self.assertTrue({"배달 성공", "출차 완료", f"{shop.name} · 완료", f"{rear.name} · 완료", f"{bus.name} · 완료"}
                         <= shown_text())
+
+    def test_shop_return_guidance_matches_truck_boarding(self):
+        world = self.world
+        self.assertTrue(world.select_playable_contract(4))
+        self.assertTrue(world.skip_route_sequence())
+        self.assertTrue(world.interact())
+        for stop in world.contract.stops:
+            world.player.x, world.player.y = stop.position
+            self.assertTrue(world.interact())
+
+        door_x, door_y = world.contract.truck_door_position
+        enemy = world.zombies[0]
+        enemy.x, enemy.y = door_x, door_y + 44
+        for player, state, can_board, expected in (
+            ((door_x, door_y), "chase", False, "추격 중 · 뒤 모퉁이로"),
+            ((door_x + INTERACTION_RANGE + 1, door_y), "investigate", False, "트럭 문 앞으로 이동"),
+            ((door_x, door_y), "investigate", True, "탑승 가능 · E 길게"),
+        ):
+            with self.subTest(expected=expected):
+                world.player.x, world.player.y = player
+                enemy.state = state
+                self.assertEqual(world.can_board_truck(), can_board)
+                with patch.object(self.hud, "_text") as text, patch.object(play_hud, "panel"):
+                    play_hud.PlayHUD._objective(self.hud, world)
+                self.assertIn(expected, [call.args[0] for call in text.call_args_list])
 
     def test_waypoint_arrow_uses_screen_direction_and_hides_on_focus_loss(self):
         with (patch.object(play_hud, "panel"), patch.object(play_hud, "trace") as trace,

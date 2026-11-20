@@ -18,12 +18,13 @@ from combat_visual import CombatVisual
 from contract_selection import contract_card_at, contract_dispatch_at, draw_contract_selection, load_contract_previews
 from delivery import (BUS_STOP, DELIVERY_CONTRACTS, FRONT_HOME_STOP, INTERACTION_RANGE, MANAGEMENT_STOP,
                       PLAYABLE_CONTRACTS, REAR_ALLEY_LISTEN_POINT, REAR_HOME_STOP, SHOP_STOP,
-                      SHELTER_ROUND_TRIP,
+                      SHELTER_ROUND_TRIP, SHOP_ROUND_TRIP,
                       TOWN_BASE_WALLS, TOWN_ROADS, TOWN_SIZE, DeliveryWorld, NeighborhoodWall)
 from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEARING_DISTANCE, select_footstep_sources
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
 from locomotion import Locomotion, select_facing
-from play_hud import INTERACTION_LABELS, PAUSE_MENU, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL
+from play_hud import (INTERACTION_LABELS, PAUSE_MENU, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
+                      truck_return_guidance)
 from player_visual import PlayerVisual, load_atlas
 from spatial_audio import AudioSettings, ZombieAudio, ZombieFootstep
 from town_map_art import MAP_ICON_ATLAS_SIZE, MAP_ICON_CLIPS
@@ -113,6 +114,10 @@ MAP_PLAYER_RADIUS = 14
 PUZZLE_DOT = (255, 211, 72)
 PUZZLE_MARKER_DISTANCE = 210.0
 REPAIR_FORK_HINT_DISTANCE = 105.0
+# This bend wraps around the parked truck's east end, clear of the house to its south.
+SHOP_TRUCK_COVER_PATH = ((2413, 951), (2383, 951), (2383, 875))
+SHOP_TRUCK_COVER_HINT_DISTANCE = 130.0
+TRUCK_RETURN_NEUTRAL = (188, 184, 166)
 MAP_ROAD_INK = (91, 75, 46)
 MAP_ALLEY_INK = (100, 96, 81)
 MAP_PICKUP = (168, 85, 27)
@@ -1000,10 +1005,10 @@ class Renderer:
                 label_width = 17 * len(label) + 16
                 captions.append((position, label, ink, label_width, offset))
 
-        def mark_device(x, y, symbol, *, active=False, color=MAP_PICKUP):
+        def mark_device(x, y, symbol, *, active=False, color=MAP_PICKUP, avoid_player=False):
             puzzle = symbol in puzzles
             px, py = x, y
-            if puzzle:
+            if puzzle or avoid_player:
                 # Keep the blue player arrow readable when the player is beside a device.
                 hx, hy = route[0]
                 distance = math.hypot(x - hx, y - hy)
@@ -1030,6 +1035,10 @@ class Renderer:
             occupied.append((pickup_x - 11, pickup_y - 8, pickup_x + 11, pickup_y + 8))
             caption((pickup_x, pickup_y), "수령 트럭" if picking_up else "복귀 트럭", truck_color,
                     offset=(16, -11))
+            if active_contract and player is not None and contract is SHOP_ROUND_TRIP and world.returning:
+                cover = mark_device(*map_point(*SHOP_TRUCK_COVER_PATH[-1]), "L", active=True,
+                                    color=MAP_DETOUR, avoid_player=True)
+                caption(cover, "엄폐 모퉁이", MAP_DETOUR, offset=(16, -23))
         else:
             self.draw_map_pin(pickup_x, pickup_y, MAP_PICKUP, pickup=True)
             occupied.append((pickup_x - 7, pickup_y - 7, pickup_x + 7, pickup_y + 7))
@@ -1259,7 +1268,12 @@ class Renderer:
         if world.returning:
             objective = "출발 트럭으로 복귀"
             accent = SAFE_GREEN
-            target = "추격을 끊고 복귀" if world.return_blocked else "트럭 문 앞에서 E 길게"
+            if world.contract is SHOP_ROUND_TRIP:
+                target, _ = truck_return_guidance(world)
+                if world.return_blocked:
+                    accent = ORANGE
+            else:
+                target = "추격을 끊고 복귀" if world.return_blocked else "트럭 문 앞에서 E 길게"
         elif world.parcel == "waiting":
             objective = "트럭에서 수령" if truck_route else "택배 수령"
             target, accent = "주황색 수령지에서 E 길게", ORANGE
@@ -1910,17 +1924,36 @@ class Renderer:
         columns = merge_light_spans(span for light, _ in self.light_sources for span in outline_columns(light))
         self.draw_lit_region(bounds, draw, row_spans=lambda _: columns)
 
-    def draw_safe_zone(self, position, origin, walls, *, blocked):
+    def draw_safe_zone(self, position, origin, walls, *, color):
         if math.dist(position, origin) > 150 or any(wall_blocks(origin, position, wall) for wall in walls):
             return
         x, y = position
-        color = ORANGE if blocked else SAFE_GREEN
         ring = [(x + INTERACTION_RANGE * dx, y + INTERACTION_RANGE * dy) for dx, dy in PULSE_RING]
         visible = [not any(wall_blocks(origin, point, wall) for wall in walls) for point in ring]
         for i, (start, end) in enumerate(zip(ring, ring[1:])):
             if visible[i] and visible[i + 1]:
                 p.draw_line(*self.project(*start), *self.project(*end), *color)
         self.draw_safe_map_marker(*self.project(*position), color)
+
+    def draw_truck_cover(self, origin, walls, *, blocked):
+        start, turn, end = SHOP_TRUCK_COVER_PATH
+        if math.dist(origin, turn) > SHOP_TRUCK_COVER_HINT_DISTANCE:
+            return
+        visible = [not any(wall_blocks(origin, point, wall) for wall in walls) for point in (start, turn, end)]
+        color = ORANGE if blocked else TEAL
+        points = [self.project(*point) for point in (start, turn, end)]
+        for index, (a, b) in enumerate(zip(points, points[1:])):
+            if visible[index] and visible[index + 1]:
+                p.draw_line(*a, *b, *color)
+                p.draw_line(a[0] + 1, a[1] - 1, b[0] + 1, b[1] - 1, *color)
+        if visible[-1]:
+            x, y = points[-1]
+            p.draw_line(x, y, x - 5, y + 6, *color)
+            p.draw_line(x, y, x + 5, y + 6, *color)
+        if visible[0]:
+            x, y = points[0]
+            rectangle(x + 8, y - 13, 105, 26, (26, 29, 27))
+            self.font.draw(x + 15, y, "엄폐 모퉁이", color)
 
     def draw_delivery_result(self):
         self.play_hud.draw_result(self.delivery)
@@ -2140,6 +2173,8 @@ class Renderer:
         playable = delivery is not None and delivery.contract is PLAYABLE_CONTRACTS.get(delivery.contract.number)
         expanded_outlines = playable and delivery.contract is not SHELTER_ROUND_TRIP
         active_device_outline = INTERACTION_OUTLINE if expanded_outlines and delivery.district_gimmicks_active else None
+        shop_return = delivery is not None and delivery.contract is SHOP_ROUND_TRIP and delivery.returning
+        shop_boarding_ready = shop_return and delivery.can_board_truck()
         if delivery is not None:
             if truck is not None:
                 door = delivery.contract.truck_door_position
@@ -2154,7 +2189,13 @@ class Renderer:
             if delivery.cabinet_position is not None:
                 stations = (*stations, delivery.cabinet_position)
             if delivery.returning:
-                self.draw_safe_zone(delivery.contract.return_point, origin, walls, blocked=delivery.return_blocked)
+                blocked = delivery.return_blocked
+                color = ORANGE if blocked else SAFE_GREEN
+                if shop_return:
+                    self.draw_truck_cover(origin, walls, blocked=blocked)
+                    if not blocked and not shop_boarding_ready:
+                        color = TRUCK_RETURN_NEUTRAL
+                self.draw_safe_zone(delivery.contract.return_point, origin, walls, color=color)
             if delivery.district_gimmicks_active:
                 if delivery.shutter_position is not None:
                     stations = (*stations, delivery.shutter_position)
@@ -2234,8 +2275,10 @@ class Renderer:
                 if delivery.route_sequence_active:
                     self.truck_visual.draw(bounds, door)
                 else:
+                    returning_ready = (shop_boarding_ready if shop_return
+                                       else delivery.returning and not delivery.return_blocked)
                     ready = (expanded_outlines and not defeated
-                             and (phase == "unloading" or delivery.returning and not delivery.return_blocked))
+                             and (phase == "unloading" or returning_ready))
                     self.draw_parked_truck(bounds, door, truck_reveal,
                                            highlight_at=delivery.contract.truck_door_position if ready else None)
                 if pickup_pose is not None:

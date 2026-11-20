@@ -6,8 +6,10 @@ import pico2d.pico2d as p
 
 if __package__:
     from .combat import MAX_STAMINA
+    from .delivery import SHOP_ROUND_TRIP
 else:
     from combat import MAX_STAMINA
+    from delivery import SHOP_ROUND_TRIP
 
 
 TEXT = (244, 239, 225)
@@ -54,6 +56,14 @@ INTERACTION_LABELS = {
 }
 PAUSE_MENU = ("계속하기", "조작법", "소리", "계약 포기", "게임 종료", "화면 배율")
 SOUND_LABELS = ("전체", "음악", "효과음")
+
+
+def truck_return_guidance(world):
+    if world.return_blocked:
+        return "추격 중 · 뒤 모퉁이로", STAMP
+    if world.can_board_truck():
+        return "탑승 가능 · E 길게", PAPER_GREEN
+    return "트럭 문 앞으로 이동", PAPER_MUTED
 
 
 def fill(x, y, width, height, color):
@@ -218,9 +228,12 @@ class PlayHUD:
             place, guidance = "트럭에서 택배 수령", "문 앞에서 E 길게"
         elif phase == "returning":
             place = "트럭으로 복귀"
-            guidance = "추격을 끊고 탑승" if world.return_blocked else "문 앞에서 E 길게"
-            if world.return_blocked:
-                color = STAMP
+            if world.contract is SHOP_ROUND_TRIP:
+                guidance, color = truck_return_guidance(world)
+            elif world.return_blocked:
+                guidance, color = "추격을 끊고 탑승", STAMP
+            else:
+                guidance = "문 앞에서 E 길게"
         else:
             place, guidance = self._delivery_destination(world), "택배 전달"
         self._text(guidance, x + 16, y + 20, SMALL, color)

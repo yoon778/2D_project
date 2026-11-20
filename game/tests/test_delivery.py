@@ -366,7 +366,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertTrue(world.select_contract(3))
         x, y, width, depth = world.truck_footprint
         self.assertEqual((width, depth), (144, 34))
-        self.assertEqual((x + width / 2, y + depth / 2), (3010, 873))
+        self.assertEqual((x + width / 2, y + depth / 2), (3010, 917))
         left = 1570 - width / 2
         self.assertFalse(any(
             wall.x < x + width and wall.x + wall.width > left
@@ -816,7 +816,7 @@ class DeliveryTests(unittest.TestCase):
         world = self.world
         world.player = Player(150, 100, 0)
         world.walls = [Wall(110, 117, 220, 4)]
-        world.zombies = [Zombie(186, 139), Zombie(186, 141)]
+        world.zombies = [Zombie(186, 144), Zombie(186, 146)]
         world.update(35 / 55, 1, 0, sneak=True)
         self.assertEqual([zombie.state for zombie in world.zombies], ["idle", "idle"])
         world.update(1 / 55, 1, 0, sneak=True)
@@ -824,11 +824,23 @@ class DeliveryTests(unittest.TestCase):
         self.assertAlmostEqual(world.zombie.target[0], 186)
         self.assertEqual(world.zombie.target[1], 100)
 
-    def test_attack_noise_reaches_400_pixels_across_a_wall(self):
+    def test_walk_and_sprint_noise_use_distinct_ranges_across_a_wall(self):
+        for sprint, duration, radius in ((False, 0.41, 90), (True, 0.18, 290)):
+            with self.subTest(sprint=sprint):
+                world = DeliveryWorld()
+                world.player = Player(150, 100, 0)
+                world.walls = [Wall(110, 117, 220, 4)]
+                world.zombies = [Zombie(186, 100 + radius - 1), Zombie(186, 100 + radius + 1)]
+                world.update(duration, 1, 0, sprint=sprint)
+                self.assertEqual([zombie.state for zombie in world.zombies], ["investigate", "idle"])
+                self.assertAlmostEqual(world.zombie.target[0], 186, delta=0.22)
+                self.assertEqual(world.zombie.target[1], 100)
+
+    def test_attack_noise_reaches_440_pixels_across_a_wall(self):
         world = self.world
         world.player = Player(975, 1000)
         world.walls = [Wall(1010, 930, 40, 160)]
-        world.zombies = [Zombie(1375, 1000), Zombie(1376, 1000)]
+        world.zombies = [Zombie(1415, 1000), Zombie(1416, 1000)]
         self.assertTrue(world.start_attack())
         world.update(0.01)
         self.assertEqual([zombie.state for zombie in world.zombies], ["investigate", "idle"])
