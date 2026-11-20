@@ -85,9 +85,9 @@ class ShelterWeaponTests(unittest.TestCase):
     def test_punch_range_noise_recovery_and_single_target(self):
         world = self.shelter()
         world.bat_uses_left = 0
-        primary = Zombie(1035, 320, stun_remaining=2)
+        primary = Zombie(1042, 320, stun_remaining=2)
         secondary = Zombie(1028, 329, stun_remaining=2)
-        too_far = Zombie(1038, 320, stun_remaining=2)
+        too_far = Zombie(1043, 320, stun_remaining=2)
         edge_listener = Zombie(1135, 320, stun_remaining=2)
         outside_noise = Zombie(1136, 320, stun_remaining=2)
         world.zombies = [secondary, too_far, primary, edge_listener, outside_noise]
@@ -106,6 +106,12 @@ class ShelterWeaponTests(unittest.TestCase):
         self.assertEqual([zombie.hp for zombie in world.zombies], [5, 5, 4, 5, 5])
         world.update(0.26)
         self.assertIsNone(world.attack)
+
+        world.zombies = [too_far]
+        self.assertTrue(world.start_attack())
+        world.update(0.16)
+        self.assertFalse(world.attack.hit_targets)
+        self.assertEqual(too_far.hp, 5)
 
     def test_bat_pickup_requires_reach_line_of_sight_and_no_active_attack(self):
         world = self.shelter()
