@@ -49,12 +49,15 @@ INTERACTION_LABELS = {
     "front_gate": ("앞문 철문 열기 · 길게", "앞문 철문 여는 중", AMBER),
     "shutter": ("셔터 닫기 · 길게", "셔터 닫는 중", AMBER),
     "bus_broadcast": ("안내방송 켜기 · 길게", "안내방송 켜는 중", AMBER),
+    "power_lights": ("우회로 조명 · 길게", "조명에 전력 연결 중", TEAL),
+    "power_shutter": ("셔터 열기 · 길게", "셔터에 전력 연결 중", AMBER),
     "bridge_key": ("관리실 열쇠 줍기 · 길게", "열쇠 줍는 중", TEAL),
     "bridge_panel": ("관리실 열기 · 길게", "관리실 여는 중", TEAL),
     "bridge_motor_test": ("모터 시험 · 길게", "모터 시험 중", AMBER),
     "search_cabinet": ("보급함 수색 · 길게", "보급함 수색 중", TEAL),
     "board_truck": ("트럭 탑승 · 길게", "트럭 탑승 중", TEAL),
 }
+POWER_OPTION_LABELS = {"power_lights": "조명", "power_shutter": "셔터"}
 PAUSE_MENU = ("계속하기", "조작법", "소리", "계약 포기", "게임 종료", "화면 배율")
 SOUND_LABELS = ("전체", "음악", "효과음")
 
@@ -582,6 +585,10 @@ class PlayHUD:
             self._notice("차량 경보", AMBER, offset=notice_offset)
         elif bridge is not None and world.can_reach_bridge_panel() and not (bridge.has_key or bridge.bridge_down):
             self._notice("관리실 잠김 · 경비초소에 열쇠", AMBER, offset=notice_offset)
+        elif world.warehouse_power_available and any(
+                math.dist((world.player.x, world.player.y), point) <= 140 and light.contains(point)
+                for point in world.warehouse_power_nodes.values()):
+            self._notice("비상 전력 1회 · 셔터는 소음 발생", AMBER, offset=notice_offset)
         elif (world.district_gimmicks_active and world.shutter_position is not None
               and math.dist((world.player.x, world.player.y), world.shutter_position) <= 150
               and light.contains(world.shutter_position)):

@@ -1,4 +1,5 @@
 """Geometry and landmarks for the independent delivery districts."""
+from collections import defaultdict
 from dataclasses import dataclass
 
 if __package__:
@@ -66,6 +67,10 @@ class DeliveryLayout:
     interior: InteriorRoom | None = None
     cabinet_position: tuple[float, float] | None = None
     cabinet_weapon_position: tuple[float, float] | None = None
+    power_lights_switch: tuple[float, float] | None = None
+    power_shutter_switch: tuple[float, float] | None = None
+    power_lights: tuple[tuple[float, float], ...] = ()
+    power_shutter: NeighborhoodWall | None = None
 
     @property
     def gate_position(self):
@@ -75,6 +80,56 @@ class DeliveryLayout:
 
 def _road(*points, width):
     return {"points": points, "width": width}
+
+
+def perimeter_walls(world_size):
+    width, height = world_size
+    edge = 14
+    return (
+        NeighborhoodWall(0, 0, width, edge, "fence", height=54),
+        NeighborhoodWall(0, height - edge, width, edge, "fence", height=54),
+        NeighborhoodWall(0, edge, edge, height - 2 * edge, "fence", height=54),
+        NeighborhoodWall(width - edge, edge, edge, height - 2 * edge, "fence", height=54),
+    )
+
+
+def _corridor_fences(areas, world_size):
+    """Merge exposed edges of connected road and yard rectangles into physical fences."""
+    xs = sorted({x for left, _, right, _ in areas for x in (left, right)})
+    ys = sorted({y for _, bottom, _, top in areas for y in (bottom, top)})
+    occupied = {
+        (i, j) for i, (west, east) in enumerate(zip(xs, xs[1:]))
+        for j, (south, north) in enumerate(zip(ys, ys[1:]))
+        if any(left <= west and east <= right and bottom <= south and north <= top
+               for left, bottom, right, top in areas)
+    }
+    spans = defaultdict(list)
+    width, height = world_size
+    for i, j in occupied:
+        if (i - 1, j) not in occupied and xs[i] > 0:
+            spans["west", xs[i]].append((ys[j], ys[j + 1]))
+        if (i + 1, j) not in occupied and xs[i + 1] < width:
+            spans["east", xs[i + 1]].append((ys[j], ys[j + 1]))
+        if (i, j - 1) not in occupied and ys[j] > 0:
+            spans["south", ys[j]].append((xs[i], xs[i + 1]))
+        if (i, j + 1) not in occupied and ys[j + 1] < height:
+            spans["north", ys[j + 1]].append((xs[i], xs[i + 1]))
+
+    thickness = 12
+    for (side, edge), segments in sorted(spans.items()):
+        merged = []
+        for start, end in sorted(segments):
+            if merged and merged[-1][1] == start:
+                merged[-1] = (merged[-1][0], end)
+            else:
+                merged.append((start, end))
+        for start, end in merged:
+            if side in ("west", "east"):
+                x = edge - thickness if side == "west" else edge
+                yield NeighborhoodWall(x, start, thickness, end - start, "fence", height=38)
+            else:
+                y = edge - thickness if side == "south" else edge
+                yield NeighborhoodWall(start, y, end - start, thickness, "fence", height=38)
 
 
 REPAIR_DETOUR = ((980, 420), (300, 420), (300, 850), (980, 850))
@@ -133,6 +188,21 @@ REPAIR_YARD = DeliveryLayout(
 
 
 WAREHOUSE_DETOUR = ((790, 398), (495, 398), (495, 850), (790, 850))
+_WAREHOUSE_SIZE = (2420, 1850)
+_WAREHOUSE_YARDS = (
+    (0, 52, _WAREHOUSE_SIZE[0], 184),      # Truck access road.
+    (892, 152, 1028, 465),
+    (440, 341, 1028, 471), (440, 398, 549, 910),
+    (390, 820, 549, 955),                # Covered west loading pocket.
+    (440, 809, 1280, 907), (749, 394, 936, 875),
+    (749, 722, 1226, 828), (1118, 579, 1315, 808),
+    (1205, 808, 1684, 877), (1018, 864, 1170, 1055),
+    (1168, 823, 1280, 1125), (1168, 1050, 1390, 1125),
+    (1280, 1079, 1390, 1580),
+    (1280, 1159, 1935, 1257), (1720, 1159, 1828, 1648),
+    (1510, 1379, 1828, 1457),            # East unloading pocket.
+    (1280, 1488, 1514, 1648), (1418, 1569, 1828, 1648),
+)
 WAREHOUSE = DeliveryLayout(
     ground_file="neighborhood/warehouse-ground.png",
     roads={
@@ -144,7 +214,9 @@ WAREHOUSE = DeliveryLayout(
         "alleys": (
             _road((1220, 850), (1220, 1080), width=62),
             _road((790, 595), (790, 755), (1165, 755), (1165, 614), width=58),
+            _road((1165, 755), (1165, 850), width=62),
             _road((1320, 1205), (1770, 1205), (1770, 1608), (1480, 1608), (1480, 1530), width=66),
+            _road((1550, 1420), (1770, 1420), width=63),
         ),
         "main_detour": _road(*WAREHOUSE_DETOUR, width=62),
     },
@@ -153,7 +225,8 @@ WAREHOUSE = DeliveryLayout(
         NeighborhoodWall(222, 610, 151, 205, "workshop", height=84),
         NeighborhoodWall(570, 535, 140, 202, "workshop", height=92),
         NeighborhoodWall(945, 512, 150, 208, "workshop"),
-        NeighborhoodWall(824, 788, 345, 14, "fence", height=38),
+        NeighborhoodWall(824, 788, 309, 14, "fence", height=38),
+        NeighborhoodWall(1197, 788, 130, 14, "fence", height=38),
         NeighborhoodWall(1190, 395, 316, 125, "workshop"),
         NeighborhoodWall(1525, 595, 215, 142, "workshop"),
         NeighborhoodWall(700, 895, 298, 170, "workshop"),
@@ -170,6 +243,7 @@ WAREHOUSE = DeliveryLayout(
         NeighborhoodWall(350, 744, 60, 32, "dumpster", height=28),
         NeighborhoodWall(1492, 157, 104, 38, "parked-car", height=36),
         NeighborhoodWall(1350, 771, 108, 40, "abandoned-car", height=36),
+        *_corridor_fences(_WAREHOUSE_YARDS, _WAREHOUSE_SIZE),
     ),
     road_labels=((790, 548, "적재장 진입로"), (495, 653, "조용한 우회로"),
                  (1320, 1330, "북쪽 하역로"), (1815, 1290, "동쪽 연결로")),
@@ -179,8 +253,12 @@ WAREHOUSE = DeliveryLayout(
     bottle_pickups=((924, 155), (497, 443), (1349, 1370)),
     bus_switch=(790, 478),
     bus_speaker=(1165, 614),
-    world_size=(2420, 1850),
+    world_size=_WAREHOUSE_SIZE,
     map_area=(225, 110, 2120, 1730),
+    power_lights_switch=(1096, 755),
+    power_shutter_switch=(1165, 755),
+    power_lights=((840, 846), (1018, 837), (1232, 920), (1290, 1090)),
+    power_shutter=NeighborhoodWall(1133, 788, 64, 14, "parking-shutter", height=66),
 )
 
 

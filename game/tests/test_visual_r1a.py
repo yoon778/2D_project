@@ -248,7 +248,7 @@ class MapProjectionTests(unittest.TestCase):
 class PuzzleMarkerTests(unittest.TestCase):
     def test_puzzle_dots_follow_gate_cooldown_and_bridge_progress(self):
         world = main.DeliveryWorld()
-        for number, expected in ((1, {"G"}), (2, {"B"}), (4, {"S", "B", "N", "K"})):
+        for number, expected in ((1, {"G"}), (2, {"B", "P"}), (4, {"S", "B", "N", "K"})):
             with self.subTest(number=number):
                 self.assertTrue(world.select_playable_contract(number))
                 self.assertTrue(world.skip_route_sequence())
@@ -256,6 +256,10 @@ class PuzzleMarkerTests(unittest.TestCase):
                 world.player.x, world.player.y = world.pickup
                 self.assertTrue(world.interact())
                 self.assertEqual(set(main.puzzle_markers(world)), expected)
+                if number == 2:
+                    world.player.x, world.player.y = world.warehouse_power_nodes["power_lights"]
+                    self.assertTrue(world.interact())
+                    self.assertEqual(set(main.puzzle_markers(world)), {"B"})
         world.shutter_closed = True
         world.bus_broadcast_cooldown = 1
         world.bridge_puzzle.has_key = True

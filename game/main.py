@@ -24,7 +24,7 @@ from delivery import (BUS_STOP, DELIVERY_CONTRACTS, FRONT_HOME_STOP, INTERACTION
 from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEARING_DISTANCE, select_footstep_sources
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
 from locomotion import Locomotion, select_facing
-from play_hud import (INTERACTION_LABELS, PAUSE_MENU, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
+from play_hud import (INTERACTION_LABELS, PAUSE_MENU, POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
                       truck_return_guidance)
 from player_visual import PlayerVisual, load_atlas
 from spatial_audio import AudioSettings, ZombieAudio, ZombieFootstep
@@ -490,6 +490,8 @@ def puzzle_markers(world):
         markers["S"] = (world.shutter_position, None)
     if world.bus_switch_position is not None and world.bus_broadcast_cooldown <= 0:
         markers["B"] = (world.bus_switch_position, None)
+    if world.warehouse_power_available:
+        markers["P"] = (world.warehouse_power_nodes["power_lights"], None)
     bridge = world.bridge_puzzle
     if world.route_gimmicks_active and not bridge.bridge_down:
         if bridge.has_key:
@@ -960,7 +962,7 @@ class Renderer:
 
     def map_walls_for(self, contract):
         world = self.delivery
-        ignored = (world.truck_wall,)
+        ignored = (world.truck_wall, world.warehouse_shutter_wall)
         if contract is not world.contract:
             ignored += (*world.parking_walls, world.shutter_wall, world.gate, world.front_gate, *world.front_gate_fences)
             if world.bridge_puzzle is not None:
@@ -1104,6 +1106,24 @@ class Renderer:
                 p.draw_circle(speaker_x, speaker_y, 4, *MAP_DETOUR, filled=True)
                 occupied.append((speaker_x - 6, speaker_y - 6, speaker_x + 6, speaker_y + 6))
                 caption((speaker_x, speaker_y), "스피커", MAP_DETOUR)
+        if active_contract and world.warehouse_shutter_wall is not None:
+            choice = world.warehouse_power_choice
+            point = world.warehouse_power_nodes["power_lights"]
+            marker = mark_device(*map_point(*point), "P", active=choice is not None, color=MAP_OPEN_GATE)
+            caption(marker, "비상 전력", MAP_SAFE if choice is not None else MAP_PAPER_INK, offset=(-97, -11))
+            warehouse_shutter = world.warehouse_shutter_wall
+            sx, sy = map_point(warehouse_shutter.x, warehouse_shutter.y)
+            marker_w = max(4, warehouse_shutter.width * scale)
+            marker_h = max(4, warehouse_shutter.depth * scale)
+            opened = choice == "shutter"
+            rectangle(sx, sy, marker_w, marker_h, MAP_OPEN_GATE if opened else MAP_CLOSED_GATE)
+            occupied.append((sx, sy, sx + marker_w, sy + marker_h))
+            if opened:
+                cx = warehouse_shutter.x + warehouse_shutter.width / 2
+                self.draw_map_route(((cx, warehouse_shutter.y - 33),
+                                     (cx, warehouse_shutter.y + warehouse_shutter.depth + 48)),
+                                    map_point, MAP_SAFE)
+                caption(map_point(cx, warehouse_shutter.y + warehouse_shutter.depth + 48), "셔터 지름길", MAP_SAFE)
         if shutter is not None:
             sx, sy = map_point(shutter.x, shutter.y)
             marker_w, marker_h = max(4, shutter.width * scale), max(4, shutter.depth * scale)
@@ -1378,6 +1398,13 @@ class Renderer:
             detour = "서쪽 우회" if district else "동·서 골목"
             status = f"대기 {math.ceil(cooldown)}초" if cooldown > 0 else detour
             features.append(("B", f"{title} · {status}", cooldown > 0, MAP_PICKUP))
+        if world.warehouse_power_nodes:
+            choice = world.warehouse_power_choice
+            if choice is None:
+                features.append(("P", "비상 전력 · 조명 또는 셔터", False, MAP_PICKUP))
+            else:
+                status = "우회로 조명 켬" if choice == "lights" else "셔터 지름길 열림"
+                features.append(("P", f"비상 전력 · {status}", True, MAP_OPEN_GATE))
         if world.front_gate_position is not None:
             opened = world.front_gate is None
             label = "앞문 철문 · 열림" if opened else "앞문 철문 · 동쪽 골목"
@@ -1504,8 +1531,8 @@ class Renderer:
         building = texture in BUILDING_TEXTURES
         shutter = textured and wall.texture == "parking-shutter"
         long_shutter = shutter and wall.depth > wall.width
-        # The shutter reuses the shorter iron gate's roof/front texture split.
-        texture_height = 38 if shutter else height
+        # The tall shutter and perimeter reuse the short gate and fence textures.
+        texture_height = 38 if shutter or texture == "fence" else height
         seam = (image.h - round(texture_height / 2)) / image.h if image is not None else 0.5
         if oblique:
             front, side, roof = house_planes(wall, x, y, ground_scale=ground_scale)
@@ -2246,6 +2273,7 @@ class Renderer:
         shop_return = delivery is not None and delivery.contract is SHOP_ROUND_TRIP and delivery.returning
         shop_boarding_ready = shop_return and delivery.can_board_truck()
         if delivery is not None:
+            power_nodes = {position: action for action, position in delivery.warehouse_power_nodes.items()}
             if truck is not None:
                 door = delivery.contract.truck_door_position
                 if delivery.route_sequence_active:
@@ -2273,6 +2301,10 @@ class Renderer:
                         self.draw_shutter_entrance(delivery.shutter_wall)
                 if delivery.bus_switch_position is not None:
                     stations = (*stations, delivery.bus_switch_position, delivery.bus_speaker_position)
+                if power_nodes:
+                    stations = (*stations, *power_nodes)
+                    if delivery.warehouse_power_choice == "shutter":
+                        self.draw_shutter_entrance(delivery.warehouse_shutter_wall)
             if delivery.route_gimmicks_active or (bridge is not None and defeated and delivery.parcel == "delivered"):
                 stations = (*stations, bridge.key_position, bridge.panel_position)
                 if delivery.route_gimmicks_active:
@@ -2323,6 +2355,13 @@ class Renderer:
                                           label_width=96, outline=None if cooling else active_device_outline)
                 elif actor == delivery.bus_speaker_position:
                     self.draw_control_box(actor, "스피커", ORANGE if delivery.bus_broadcast_cooldown > 0 else TEAL)
+                elif actor in power_nodes:
+                    action = power_nodes[actor]
+                    selected = action == f"power_{delivery.warehouse_power_choice}"
+                    available = delivery.warehouse_power_available
+                    color = TEAL if selected else ORANGE if available else (127, 124, 112)
+                    self.draw_control_box(actor, POWER_OPTION_LABELS[action], color, label_width=44,
+                                          outline=active_device_outline if available else None)
                 elif bridge is not None and actor == bridge.key_position:
                     key_outline = PICKUP_OUTLINE if active_device_outline and not bridge.has_key else None
                     self.draw_control_box(actor, "경비초소", TEAL if bridge.has_key else ORANGE,
@@ -3045,6 +3084,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 shutter_was_closed = world.shutter_closed
                 cabinet_was_open = world.cabinet_open
                 motor_test_was_used = bridge is not None and bridge.return_motor_used
+                power_was_available = world.warehouse_power_available
                 was_waiting = world.parcel == "waiting"
                 stops_before = len(world.completed_stops)
                 completed = world.update_interaction(
@@ -3076,7 +3116,10 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     cabinet_sound = world.cabinet_position
                 if completed and bridge is not None and not motor_test_was_used and bridge.return_motor_used:
                     motor_sound = bridge.return_motor_position
-                if gate_sound is not None or metal_close_sound is not None:
+                if completed and world.warehouse_shutter_source is not None:
+                    motor_sound = world.warehouse_shutter_source
+                power_used = power_was_available and world.warehouse_power_choice is not None
+                if gate_sound is not None or metal_close_sound is not None or power_used:
                     renderer.reset_streetlights()
                     renderer.light = None
             ending = delivery_run and was_playing and world.result in ("delivered", "defeated")

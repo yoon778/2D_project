@@ -7,12 +7,14 @@ from pathlib import Path
 if __package__:
     from .combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES, CombatWorld, Zombie
     from .core import PLAYER_RADIUS, Player, Wall, wall_blocks, wall_entry
-    from .delivery_layouts import INTERIOR_DELIVERY, REPAIR_YARD, WAREHOUSE, DeliveryLayout, NeighborhoodWall
+    from .delivery_layouts import (INTERIOR_DELIVERY, REPAIR_YARD, WAREHOUSE, DeliveryLayout, NeighborhoodWall,
+                                   perimeter_walls)
     from .zombie_navigation import can_walk_direct
 else:
     from combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES, CombatWorld, Zombie
     from core import PLAYER_RADIUS, Player, Wall, wall_blocks, wall_entry
-    from delivery_layouts import INTERIOR_DELIVERY, REPAIR_YARD, WAREHOUSE, DeliveryLayout, NeighborhoodWall
+    from delivery_layouts import (INTERIOR_DELIVERY, REPAIR_YARD, WAREHOUSE, DeliveryLayout, NeighborhoodWall,
+                                  perimeter_walls)
     from zombie_navigation import can_walk_direct
 
 
@@ -32,7 +34,7 @@ _INTERACTION_HOLD_TIMES = {
     "pickup": 0.50, "deliver": 1.00, "gate": 0.70, "close_gate": 0.70, "shutter": 0.70,
     "bridge_key": 0.50, "bridge_panel": 0.70, "bridge_motor_test": 0.70, "board_truck": 0.70,
     "bus_broadcast": 0.70, "front_gate": 0.70,
-    "search_cabinet": 0.65,
+    "search_cabinet": 0.65, "power_lights": 0.70, "power_shutter": 0.70,
 }
 TRUCK_ARRIVAL_SECONDS = 1.20
 TRUCK_PARKING_SECONDS = 0.30
@@ -57,6 +59,7 @@ FRONT_GATE_NOISE_RANGE = 120.0
 BUS_BROADCAST_NOISE_RANGE = 310.0
 BUS_BROADCAST_COOLDOWN = 12.0
 _SHUTTER_NOISE_RANGE = 95.0
+WAREHOUSE_SHUTTER_NOISE_RANGE = 260.0
 BRIDGE_MOTOR_NOISE_RANGE = 310.0
 VEHICLE_ALARM_RANGE = 520.0
 _VEHICLE_TEXTURES = ("parked-car", "abandoned-car")
@@ -220,7 +223,7 @@ REPAIR_ROUND_TRIP = DeliveryContract(
 WAREHOUSE_ROUND_TRIP = DeliveryContract(
     "물류창고 왕복", "방송으로 좀비를 유인하거나 조용히 우회해 두 곳 배달하고 트럭 복귀", "어려움",
     SHIPPING_OFFICE_STOP.position,
-    ((870, 650), (907, 692), (1260, 620), (1085, 975), (1590, 823), (174, 725),
+    ((870, 650), (907, 692), (1260, 620), (1085, 975), (1590, 823), (425, 930),
      (1638, 1420), (1885, 1220)),
     (SHIPPING_OFFICE_STOP, COLD_STORAGE_STOP),
     player_start=_DISTRICT_PLAYER_START, pickup=_DISTRICT_TRUCK_DOOR, return_point=_DISTRICT_TRUCK_DOOR,
@@ -612,6 +615,17 @@ class DeliveryWorld(CombatWorld):
         ) if has_front_door else ()
         base_walls = TOWN_BASE_WALLS if layout is None else layout.walls
         self.walls = [replace(wall) for wall in (SHOP_TOWN_WALLS if shop_round_trip else base_walls)]
+        if self.contract is PLAYABLE_CONTRACTS.get(self.contract.number):
+            self.walls.extend(perimeter_walls(self.world_size))
+        self.warehouse_power_choice: str | None = None
+        self.warehouse_power_nodes = {}
+        self.warehouse_shutter_wall = None
+        self.warehouse_shutter_source: tuple[float, float] | None = None
+        if self.contract is WAREHOUSE_ROUND_TRIP:
+            self.warehouse_power_nodes = {"power_lights": layout.power_lights_switch,
+                                          "power_shutter": layout.power_shutter_switch}
+            self.warehouse_shutter_wall = replace(layout.power_shutter)
+            self.walls.append(self.warehouse_shutter_wall)
         if self.gate is not None:
             self.walls.append(self.gate)
         if self.front_gate is not None:
@@ -880,6 +894,7 @@ class DeliveryWorld(CombatWorld):
         self.vehicle_alarm_source = None
         self.vehicle_hit = None
         self.bus_broadcast_source = None
+        self.warehouse_shutter_source = None
         super().update(0 if self.route_sequence_active else dt, axis_x, axis_y,
                        facing_hint=facing_hint, sprint=sprint, sneak=sneak)
         if self.result != "playing":
@@ -990,6 +1005,24 @@ class DeliveryWorld(CombatWorld):
         return (math.dist(origin, self.bus_switch_position) <= INTERACTION_RANGE
                 and not any(wall_blocks(origin, self.bus_switch_position, wall) for wall in self.walls))
 
+    @property
+    def warehouse_power_available(self):
+        return (bool(self.warehouse_power_nodes) and self.warehouse_power_choice is None
+                and self.district_gimmicks_active and self.player_hp > 0)
+
+    @property
+    def warehouse_powered_lights(self):
+        return self.contract.layout.power_lights if self.warehouse_power_choice == "lights" else ()
+
+    def _warehouse_power_interaction(self):
+        if not self.warehouse_power_available:
+            return None
+        origin = (self.player.x, self.player.y)
+        nodes = sorted(self.warehouse_power_nodes.items(), key=lambda item: math.dist(origin, item[1]))
+        return next(((action, target) for action, target in nodes
+                     if math.dist(origin, target) <= INTERACTION_RANGE
+                     and not any(wall_blocks(origin, target, wall) for wall in self.walls)), None)
+
     def can_close_shutter(self):
         if self.shutter_wall is None or self.shutter_closed or not self.district_gimmicks_active or self.player_hp <= 0:
             return False
@@ -1091,6 +1124,9 @@ class DeliveryWorld(CombatWorld):
             return "front_gate", self.front_gate_position
         if self.can_start_bus_broadcast():
             return "bus_broadcast", self.bus_switch_position
+        power = self._warehouse_power_interaction()
+        if power is not None:
+            return power
         if self.can_close_shutter():
             return "shutter", self.shutter_position
         if self.can_collect_bridge_key():
@@ -1174,6 +1210,18 @@ class DeliveryWorld(CombatWorld):
             self.bus_broadcast_cooldown = BUS_BROADCAST_COOLDOWN
             self.bus_broadcast_source = self.bus_speaker_position
             self._emit_noise(BUS_BROADCAST_NOISE_RANGE, self.bus_broadcast_source)
+            return True
+        if action == "power_lights":
+            self.warehouse_power_choice = "lights"
+            self.streetlights += self.warehouse_powered_lights
+            return True
+        if action == "power_shutter":
+            self.warehouse_power_choice = "shutter"
+            shutter = self.warehouse_shutter_wall
+            self.walls.remove(shutter)
+            self._clear_zombie_routes()
+            self.warehouse_shutter_source = (shutter.x + shutter.width / 2, shutter.y + shutter.depth / 2)
+            self._emit_noise(WAREHOUSE_SHUTTER_NOISE_RANGE, self.warehouse_shutter_source)
             return True
         if action == "shutter":
             self.walls.append(self.shutter_wall)
