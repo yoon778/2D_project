@@ -492,6 +492,8 @@ def puzzle_markers(world):
         else:
             markers["N"] = (bridge.note_position, None)
             markers["K"] = (bridge.key_position, None)
+    if (motor_test := world.bridge_motor_test_position) is not None:
+        markers["T"] = (motor_test, None)
     return markers
 
 
@@ -1102,6 +1104,13 @@ class Renderer:
             if "N" in puzzles:
                 marker = mark_device(*map_point(*puzzles["N"][0]), "N")
                 caption(marker, "시설 쪽지", offset=(22, 10))
+            if "T" in puzzles:
+                marker = mark_device(*map_point(*puzzles["T"][0]), "T")
+                caption(marker, "모터 시험", MAP_PICKUP, offset=(-87, 10))
+            if player is not None and world.returning and bridge.bridge_down and world.has_bottle:
+                marker = mark_device(*map_point(*bridge.return_lure_position), "Q", active=True,
+                                     color=MAP_DETOUR, avoid_player=True)
+                caption(marker, "병 유인", MAP_DETOUR, offset=(16, 10))
             bx, by = map_point(*bridge.bridge_position)
             if bridge.bridge_down:
                 bridge_x, bridge_y, bridge_width, bridge_depth = bridge.bridge_rect
@@ -1849,6 +1858,18 @@ class Renderer:
         bounds = (x - 13, y, 27, 31)
         self.draw_lit_upright(position, x, y, bounds, draw)
 
+    def draw_bridge_lure_mark(self, position, world):
+        if not self.light.contains(position):
+            return
+        preview = world.bottle_throw_preview(position)
+        if preview is None or preview[1] is not None or math.dist(preview[0], position) > 1:
+            return
+        x, y = self.project(*position)
+        p.draw_line(x - 7, y, x - 3, y, *TEAL)
+        p.draw_line(x + 3, y, x + 7, y, *TEAL)
+        rectangle(x - 102, y - 22, 92, 23, (16, 24, 28))
+        self.font.draw(x - 97, y - 11, "Q 병 유인", TEAL)
+
     def draw_control_box(self, position, label, light_color, *, label_width=72, outline=None):
         x, y = self.project(*position)
 
@@ -2207,6 +2228,8 @@ class Renderer:
                 stations = (*stations, bridge.key_position, bridge.panel_position)
                 if delivery.route_gimmicks_active:
                     stations = (*stations, bridge.note_position)
+                if delivery.returning:
+                    stations = (*stations, bridge.return_switch_position)
             bottles.extend((x, y, 0) for x, y in delivery.bottle_pickups)
             weapons = (delivery.weapon_pickup, delivery.cabinet_weapon_pickup)
             flight = delivery.bottle_flight
@@ -2261,6 +2284,10 @@ class Renderer:
                                           outline=active_device_outline if panel_ready else None)
                 elif bridge is not None and actor == bridge.note_position:
                     self.draw_bridge_note_marker(actor, highlight=active_device_outline is not None)
+                elif bridge is not None and actor == bridge.return_switch_position:
+                    ready = delivery.bridge_motor_test_position is not None
+                    self.draw_control_box(actor, "모터 시험" if ready else "시험 완료", ORANGE if ready else TEAL,
+                                          outline=active_device_outline if ready else None, label_width=92)
                 else:
                     self.draw_station(actor, delivery.parcel == "waiting", highlight=playable)
             elif kind == "lamp":
@@ -2328,6 +2355,8 @@ class Renderer:
                 if not defeated:
                     cross(*foot, TEAL, size=4)
         if delivery is not None:
+            if bridge is not None and delivery.returning and bridge.bridge_down and delivery.has_bottle:
+                self.draw_bridge_lure_mark(bridge.return_lure_position, delivery)
             for position, gate in puzzle_markers(delivery).values():
                 self.draw_world_puzzle_marker(position, origin, walls, gate)
 
@@ -2966,6 +2995,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 front_gate_was_closed = world.front_gate is not None
                 shutter_was_closed = world.shutter_closed
                 cabinet_was_open = world.cabinet_open
+                motor_test_was_used = bridge is not None and bridge.return_motor_used
                 was_waiting = world.parcel == "waiting"
                 stops_before = len(world.completed_stops)
                 completed = world.update_interaction(
@@ -2995,6 +3025,8 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     metal_close_sound = world.gate_position if gate_closed else world.shutter_position
                 if completed and not cabinet_was_open and world.cabinet_open:
                     cabinet_sound = world.cabinet_position
+                if completed and bridge is not None and not motor_test_was_used and bridge.return_motor_used:
+                    motor_sound = bridge.return_motor_position
                 if gate_sound is not None or metal_close_sound is not None:
                     renderer.reset_streetlights()
                     renderer.light = None

@@ -1,7 +1,8 @@
+import math
 import unittest
 
 from game.core import Wall, wall_blocks
-from game.delivery import DeliveryWorld
+from game.delivery import DeliveryWorld, _RETURN_ALLEY_PATROLS
 from game.zombie_navigation import can_walk_direct
 
 
@@ -90,12 +91,47 @@ class BridgePuzzleTests(unittest.TestCase):
 
         nearby = next(z for z in world.zombies if (z.x, z.y) == (2370, 1465))
         self.assertTrue(any(wall_blocks((nearby.x, nearby.y), puzzle.bridge_position, wall) for wall in world.walls))
-        self.assertEqual(nearby.heard_at, puzzle.bridge_position)
-        self.assertTrue(all(z.heard_at is None for z in world.zombies if z is not nearby))
+        listeners = [z for z in world.zombies if z is nearby or z.patrol_points in _RETURN_ALLEY_PATROLS.values()]
+        self.assertTrue(all(z.heard_at == puzzle.bridge_position for z in listeners))
+        self.assertTrue(all(z.heard_at is None for z in world.zombies if z not in listeners))
         world.update(0.05)
         self.assertEqual((nearby.state, nearby.target), ("investigate", puzzle.bridge_position))
         self.assertFalse(world.rotate_bridge_tile(2))
         self.assertIsNone(nearby.heard_at)
+
+    def test_return_motor_is_walkable_one_shot_and_does_not_move_bridge(self):
+        world, puzzle = self.world, self.puzzle
+        patrols = [z for z in world.zombies if z.patrol_points in _RETURN_ALLEY_PATROLS.values()]
+        self.assertEqual(len(patrols), 3)
+        self.collect_parcels()
+        self.move_to(puzzle.return_switch_position)
+        self.assertIsNone(world.bridge_motor_test_position)
+        self.assertFalse(self.hold(0.7))
+        for stop in world.contract.stops:
+            self.move_to(stop.position)
+            self.assertTrue(self.hold(1.0))
+        self.assertEqual(world.bridge_motor_test_position, puzzle.return_switch_position)
+        self.move_to(puzzle.return_switch_position)
+        self.assertEqual(world.interaction_candidate, "bridge_motor_test")
+        self.assertFalse(self.hold(0.69))
+        self.assertFalse(self.hold(0.01, held=False, pressed=False))
+        self.assertTrue(all(z.heard_at is None for z in patrols))
+        self.assertTrue(self.hold(0.70))
+        self.assertTrue(puzzle.return_motor_used)
+        self.assertFalse(puzzle.bridge_down)
+        self.assertIn(puzzle.bridge_wall, world.walls)
+        self.assertIsNone(world.bridge_motor_test_position)
+        self.assertTrue(all(z.heard_at == puzzle.return_motor_position for z in patrols))
+        before = [math.dist((z.x, z.y), puzzle.return_motor_position) for z in patrols]
+        world.update(0.4)
+        self.assertTrue(all(z.state == "investigate" for z in patrols))
+        self.assertTrue(all(math.dist((z.x, z.y), puzzle.return_motor_position) < distance
+                            for z, distance in zip(patrols, before)))
+        self.assertFalse(self.hold(0.70))
+        self.assertTrue(all(z.heard_at is None for z in patrols))
+        world.reset()
+        self.assertFalse(world.bridge_puzzle.return_motor_used)
+        self.assertIn(puzzle.return_bottle_position, world.bottle_pickups)
 
     def test_restart_restores_the_raised_bridge_and_other_contracts_exclude_it(self):
         self.collect_parcels()

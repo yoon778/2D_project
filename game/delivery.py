@@ -27,7 +27,7 @@ MAX_WAYPOINTS = 8
 _WAYPOINT_REACH = 32.0
 _INTERACTION_HOLD_TIMES = {
     "pickup": 0.50, "deliver": 1.00, "gate": 0.70, "close_gate": 0.70, "shutter": 0.70,
-    "bridge_key": 0.50, "bridge_panel": 0.70, "board_truck": 0.70,
+    "bridge_key": 0.50, "bridge_panel": 0.70, "bridge_motor_test": 0.70, "board_truck": 0.70,
     "bus_broadcast": 0.70, "front_gate": 0.70,
     "search_cabinet": 0.65,
 }
@@ -54,7 +54,7 @@ FRONT_GATE_NOISE_RANGE = 120.0
 BUS_BROADCAST_NOISE_RANGE = 310.0
 BUS_BROADCAST_COOLDOWN = 12.0
 _SHUTTER_NOISE_RANGE = 95.0
-BRIDGE_MOTOR_NOISE_RANGE = 280.0
+BRIDGE_MOTOR_NOISE_RANGE = 310.0
 VEHICLE_ALARM_RANGE = 520.0
 _VEHICLE_TEXTURES = ("parked-car", "abandoned-car")
 BOTTLE_THROW_RANGE = 320.0
@@ -72,11 +72,17 @@ _ROUND_TRIP_SHOP_HEADINGS = {
     (1865, 975): -3 * math.pi / 4,
     (1930, 950): math.pi,
     (2038, 938): math.radians(75),
+    (2370, 1465): math.pi,
 }
 # The longer northern approach staggers the arrivals after a swing.
 _SHOP_SIDE_PATROLS = {
     (2130, 1200): ((2130, 1200), (2160, 1200)),
     (1995, 1250): ((1995, 1250), (2035, 1250)),
+}
+_RETURN_ALLEY_PATROLS = {
+    (2831, 1460): ((2831, 1460), (2831, 1473)),
+    (2834, 1473): ((2834, 1473), (2834, 1458)),
+    (2829, 1480): ((2829, 1480), (2830, 1466)),
 }
 _FRONT_HOME_ZOMBIE_START = (2898, 1984)
 _BUS_EAST_ZOMBIE_START = (2390, 1850)
@@ -277,6 +283,10 @@ class BridgePuzzle:
     bridge_rect = (2510, 1342, 70, 38)
     channel_rect = (2480, 1342, 240, 38)
     bridge_position = (2545, 1361)
+    return_switch_position = (2518, 1457)
+    return_motor_position = (2565, 1395)
+    return_lure_position = (2780, 1420)
+    return_bottle_position = (2521, 1485)
     # Power enters the bottom-left tile, then turns north and leaves to the east.
     _base_ports = (((-1, 0), (0, 1)), ((0, -1), (1, 0)), ((-1, 0), (1, 0)))
 
@@ -284,6 +294,7 @@ class BridgePuzzle:
         self.has_key = False
         self.panel_open = False
         self.bridge_down = False
+        self.return_motor_used = False
         self.rotations = [2, 1, 3]
         self.bridge_wall = NeighborhoodWall(*self.bridge_rect, "bridge-raised", height=36)
         self.station_walls = (
@@ -516,7 +527,7 @@ class DeliveryWorld(CombatWorld):
         parking_starts = _PARKING_ZOMBIE_STARTS if has_bridge else (
             tuple(_PARKING_ZOMBIE_STARTS[index] for index in (0, 2, 5)) if has_parking else ())
         shop_round_trip = self.contract is SHOP_ROUND_TRIP
-        shop_patrols = _SHOP_SIDE_PATROLS if shop_round_trip else {}
+        shop_patrols = _SHOP_SIDE_PATROLS | _RETURN_ALLEY_PATROLS if shop_round_trip else {}
         for index, position in enumerate((*self.contract.zombie_starts, *parking_starts, *shop_patrols)):
             patrol = shop_patrols.get(position)
             if has_rear_door and position == _REAR_ALLEY_PATROL[0]:
@@ -602,6 +613,8 @@ class DeliveryWorld(CombatWorld):
             self.bottle_pickups.append(_PARKING_BOTTLE_POSITION)
             if not has_bridge:
                 self.bottle_pickups.append((1840, 875))
+        if shop_round_trip:
+            self.bottle_pickups.append(self.bridge_puzzle.return_bottle_position)
         self.has_bottle = False
         self.bottle_flight = None
         self.bottle_impact = None
@@ -965,6 +978,12 @@ class DeliveryWorld(CombatWorld):
         return (puzzle is not None and puzzle.has_key and not puzzle.bridge_down and not puzzle.panel_open
                 and self.can_reach_bridge_panel())
 
+    @property
+    def bridge_motor_test_position(self):
+        if self.contract is SHOP_ROUND_TRIP and self.returning and not self.bridge_puzzle.return_motor_used:
+            return self.bridge_puzzle.return_switch_position
+        return None
+
     def close_bridge_panel(self):
         if self.bridge_puzzle is not None:
             self.bridge_puzzle.panel_open = False
@@ -1022,6 +1041,9 @@ class DeliveryWorld(CombatWorld):
             return "bridge_key", self.bridge_puzzle.key_position
         if self.can_open_bridge_panel():
             return "bridge_panel", self.bridge_puzzle.panel_position
+        motor_switch = self.bridge_motor_test_position
+        if motor_switch is not None and self._bridge_interaction_in_reach(motor_switch):
+            return "bridge_motor_test", motor_switch
         if self.can_search_cabinet():
             return "search_cabinet", self.cabinet_position
         if self.can_board_truck():
@@ -1108,6 +1130,10 @@ class DeliveryWorld(CombatWorld):
             return True
         if action == "bridge_panel":
             self.bridge_puzzle.panel_open = True
+            return True
+        if action == "bridge_motor_test":
+            self.bridge_puzzle.return_motor_used = True
+            self._emit_noise(BRIDGE_MOTOR_NOISE_RANGE, self.bridge_puzzle.return_motor_position)
             return True
         if action == "search_cabinet":
             self.cabinet_open = True

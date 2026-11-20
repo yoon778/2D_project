@@ -3,7 +3,7 @@ import unittest
 
 from game.combat import SNEAK_SPEED, Zombie
 from game.core import WALK_SPEED, Wall, wall_blocks
-from game.delivery import BUS_BROADCAST_COOLDOWN, BUS_STOP, FRONT_HOME_STOP, DeliveryWorld
+from game.delivery import BUS_BROADCAST_COOLDOWN, BUS_STOP, FRONT_HOME_STOP, DeliveryWorld, _SHOP_SIDE_PATROLS
 from game.zombie_navigation import can_walk_direct, find_route
 
 
@@ -185,7 +185,7 @@ class DistrictGimmickTests(unittest.TestCase):
                 self.assertTrue(world.select_contract(3))
                 self.assertTrue(world.skip_route_sequence())
                 self.assertTrue(self.hold(.50))
-                patrols = [zombie for zombie in world.zombies if zombie.patrol_points]
+                patrols = [zombie for zombie in world.zombies if zombie.patrol_points in _SHOP_SIDE_PATROLS.values()]
                 self.assertEqual(len(patrols), 2)
                 for zombie in patrols:
                     self.assertEqual(zombie.state, "patrol")
@@ -221,7 +221,7 @@ class DistrictGimmickTests(unittest.TestCase):
         self.assertTrue(world.select_contract(3))
         self.assertTrue(world.skip_route_sequence())
         self.assertTrue(self.hold(.50))
-        patrols = [zombie for zombie in world.zombies if zombie.patrol_points]
+        patrols = [zombie for zombie in world.zombies if zombie.patrol_points in _SHOP_SIDE_PATROLS.values()]
         self.assertEqual(len(patrols), 2)
         door_x, door_y = world.contract.truck_door_position
         self.walk((door_x - 10, door_y), sneak=True)

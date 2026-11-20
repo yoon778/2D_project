@@ -51,6 +51,7 @@ INTERACTION_LABELS = {
     "bus_broadcast": ("안내방송 켜기 · 길게", "안내방송 켜는 중", AMBER),
     "bridge_key": ("관리실 열쇠 줍기 · 길게", "열쇠 줍는 중", TEAL),
     "bridge_panel": ("관리실 열기 · 길게", "관리실 여는 중", TEAL),
+    "bridge_motor_test": ("모터 시험 · 길게", "모터 시험 중", AMBER),
     "search_cabinet": ("보급함 수색 · 길게", "보급함 수색 중", TEAL),
     "board_truck": ("트럭 탑승 · 길게", "트럭 탑승 중", TEAL),
 }
@@ -458,12 +459,13 @@ class PlayHUD:
 
         left = x + 36
         self._text("다리 건너는 사람에게", left, y + 47, TITLE, PAPER_INK)
-        self._text("경비초소에 관리실 열쇠를 뒀다.", left, y + 96, BODY, PAPER_INK)
-        self._text("관리실에서 전원부터 모터까지 회로를 이으면", left + 2, y + 123, BODY, PAPER_INK)
-        self._text("다리가 내려온다.", left, y + 150, BODY, PAPER_INK)
-        self._text("모터 소리가 크다. 좀비 조심.", left + 1, y + 196, BODY, STAMP)
-        self._text("급하면 동쪽 골목으로 돌아가.", left, y + 224, BODY, PAPER_INK)
-        self._text("— 시설 담당", x + width - 36, y + 261, SMALL, PAPER_MUTED, align="right")
+        self._text("경비초소 열쇠로 관리실을 열어.", left, y + 89, BODY, PAPER_INK)
+        self._text("전원부터 모터까지 이으면 다리가 내려온다.", left, y + 115, BODY, PAPER_INK)
+        self._text("복귀할 때 북쪽 모터 시험은 한 번만 쓸 수 있어.", left, y + 157, BODY, STAMP)
+        self._text("다리 쪽으로 몰리면 동쪽 골목으로 빠져.", left, y + 183, BODY, PAPER_INK)
+        self._text("다리를 건널 땐 동쪽 골목 입구에 병을 던져.", left, y + 209, BODY, PAPER_INK)
+        self._text("들키면 모퉁이를 돌아 몸을 숨겨.", left, y + 235, BODY, PAPER_INK)
+        self._text("— 시설 담당", x + width - 36, y + 265, SMALL, PAPER_MUTED, align="right")
 
         self._keycap("E", left, y + 289, 24)
         self._text("/", left + 33, y + 301, BODY, PAPER_MUTED)
