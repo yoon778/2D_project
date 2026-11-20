@@ -19,6 +19,9 @@ else:
 TOWN_SIZE = (3600, 2400)
 TOWN_ROADS = json.loads((Path(__file__).resolve().parent / "assets/neighborhood/roads.json")
                         .read_text(encoding="utf-8"))
+SHOP_TOWN_ROADS = json.loads((Path(__file__).resolve().parent / "assets/neighborhood/shop-roads.json")
+                             .read_text(encoding="utf-8"))
+SHOP_TOWN_SIZE = tuple(SHOP_TOWN_ROADS["size"])
 PLAYER_START = (145.0, 145.0)
 TOWN_PICKUP = (172.0, 155.0)
 ZOMBIE_START = (675.0, 345.0)
@@ -79,6 +82,7 @@ _SHOP_SIDE_PATROLS = {
     (2130, 1200): ((2130, 1200), (2160, 1200)),
     (1995, 1250): ((1995, 1250), (2035, 1250)),
 }
+SHOP_TRUCK_PATROL = ((2110, 952), (2110, 1005))
 _RETURN_ALLEY_PATROLS = {
     (2831, 1460): ((2831, 1460), (2831, 1473)),
     (2834, 1473): ((2834, 1473), (2834, 1458)),
@@ -89,6 +93,10 @@ _BUS_EAST_ZOMBIE_START = (2390, 1850)
 _BUS_ZOMBIE_STARTS = ((2338, 1865), _BUS_EAST_ZOMBIE_START)
 _BUS_SWITCH_POSITION = (2290, 1750)
 _BUS_SPEAKER_POSITION = (2125, 1810)
+_SHOP_TERMINAL_EAST_ZOMBIE_START = (4058, 2210)
+_SHOP_TERMINAL_ZOMBIE_STARTS = ((4028, 2208), _SHOP_TERMINAL_EAST_ZOMBIE_START)
+_SHOP_TERMINAL_SWITCH_POSITION = (3985, 2085)
+_SHOP_TERMINAL_SPEAKER_POSITION = (3770, 2135)
 _REAR_GATE_POSITION = (3165, 2196)
 _FRONT_GATE_POSITION = (3067, 1925)
 _PARKING_ZOMBIE_STARTS = (
@@ -117,6 +125,7 @@ SHOP_STOP = DeliveryStop("상점 앞", (1958.0, 1037.0))
 FRONT_HOME_STOP = DeliveryStop("주택 앞문", (3090.0, 1969.0))
 REAR_HOME_STOP = DeliveryStop("주택 뒷문", (3149.0, 2227.0))
 BUS_STOP = DeliveryStop("정류장", (2290.0, 1860.0))
+SHOP_TERMINAL_STOP = DeliveryStop("동쪽 정류장", (3985.0, 2195.0))
 MANAGEMENT_STOP = DeliveryStop("관리실 뒤편", (2545.0, 1422.0))
 REPAIR_DESK_STOP = DeliveryStop("정비 접수대", (1180.0, 751.0))
 PARTS_DEPOT_STOP = DeliveryStop("부품 보관소", (1532.0, 1020.0))
@@ -180,10 +189,11 @@ _STARTER_CONTRACTS = (
     ),
 )
 SHOP_ROUND_TRIP = DeliveryContract(
-    "상점 왕복", "상점 앞과 관리실 뒤편, 정류장에 배달하고 트럭 복귀", "보통",
+    "상점 왕복", "상점 앞·관리실 뒤편·동쪽 정류장에 배달하고 트럭 복귀", "보통",
     SHOP_STOP.position,
-    (*_ROUND_TRIP_SHOP_STARTS, (2020, 1335), (2370, 1465), _BRIDGE_SOUTHEAST_ZOMBIE_START, *_BUS_ZOMBIE_STARTS),
-    (SHOP_STOP, MANAGEMENT_STOP, BUS_STOP),
+    (*_ROUND_TRIP_SHOP_STARTS, (2020, 1335), (2370, 1465), _BRIDGE_SOUTHEAST_ZOMBIE_START,
+     *_SHOP_TERMINAL_ZOMBIE_STARTS),
+    (SHOP_STOP, MANAGEMENT_STOP, SHOP_TERMINAL_STOP),
     player_start=(2315.0, 951.0), pickup=_SHOP_TRUCK_DOOR, return_point=_SHOP_TRUCK_DOOR,
     truck_position=_SHOP_TRUCK_POSITION, number=4, preview_file="04-bridge.png",
     bat_max_uses=10, weapon_pickup=(2636.0, 1128.0),
@@ -275,6 +285,24 @@ TOWN_BASE_WALLS = (
     NeighborhoodWall(2210, 1780, 140, 52, "bus-stop", height=68),
 )
 
+SHOP_TOWN_WALLS = (
+    *TOWN_BASE_WALLS,
+    NeighborhoodWall(2002, 890, 168, 9, "fence", height=38),
+    NeighborhoodWall(3495, 1780, 155, 145, "workshop", height=84),
+    NeighborhoodWall(3500, 1945, 105, 170, "west-house", oblique=True),
+    NeighborhoodWall(3720, 2150, 145, 82, "workshop", height=72),
+    NeighborhoodWall(3825, 1930, 205, 105, "workshop", height=88),
+    NeighborhoodWall(4250, 1880, 150, 146, "west-house", oblique=True),
+    NeighborhoodWall(3905, 2115, 140, 52, "bus-stop", height=68),
+    NeighborhoodWall(4110, 2180, 275, 200, "east-house", oblique=True),
+    NeighborhoodWall(3925, 2320, 180, 115, "workshop", height=80),
+    NeighborhoodWall(4390, 2190, 110, 95, "workshop", height=76),
+    NeighborhoodWall(3825, 2245, 106, 40, "abandoned-car", height=36),
+    NeighborhoodWall(4220, 2108, 112, 44, "parked-car", height=36),
+)
+
+_SHOP_TOWN_LIGHTS = ((3426, 1737), (3748, 1851), (3668, 2089), (3902, 2072), (4083, 2191), (4320, 2078))
+
 
 class BridgePuzzle:
     key_position = (2608, 1190)
@@ -349,6 +377,16 @@ _STREET_PROPS = {
     "recycling-bin": ((249, 499), (597, 238), (1500, 192), (1837, 1024), (2359, 1770), (2736, 1814)),
 }
 
+_SHOP_TOWN_PROPS = (
+    (3695, 2070, "trash-bags"),
+    (3750, 2131, "metal-bin"),
+    (3875, 2152, "bicycle"),
+    (3950, 2177, "recycling-bin"),
+    (4093, 2180, "trash-bags"),
+    (4120, 2070, "planter"),
+    (4244, 2054, "trash-bags"),
+    (4360, 2170, "bicycle"),
+)
 
 class DeliveryWorld(CombatWorld):
     clear_on_zombie_death = False
@@ -381,6 +419,8 @@ class DeliveryWorld(CombatWorld):
 
     @property
     def roads(self):
+        if self.contract is SHOP_ROUND_TRIP:
+            return SHOP_TOWN_ROADS
         layout = self.contract.layout
         return layout.roads if layout is not None else TOWN_ROADS
 
@@ -502,8 +542,12 @@ class DeliveryWorld(CombatWorld):
     def reset(self):
         super().reset()
         layout = self.contract.layout
+        shop_round_trip = self.contract is SHOP_ROUND_TRIP
         self.world_size = TOWN_SIZE if layout is None else layout.world_size
         self.props = type(self).props if layout is None else ()
+        if shop_round_trip:
+            self.world_size = SHOP_TOWN_SIZE
+            self.props += tuple(StreetProp(*prop) for prop in _SHOP_TOWN_PROPS)
         self._starting_player_hp = self.player_hp
         self.attack_count = 0
         self.elapsed_play_time = 0.0
@@ -524,10 +568,12 @@ class DeliveryWorld(CombatWorld):
         has_bridge = MANAGEMENT_STOP in self.contract.stops
         streetlights = type(self).streetlights if layout is None else layout.streetlights
         self.streetlights = (*streetlights, (2290, 1350)) if has_parking else streetlights
+        if shop_round_trip:
+            self.streetlights += _SHOP_TOWN_LIGHTS
         parking_starts = _PARKING_ZOMBIE_STARTS if has_bridge else (
             tuple(_PARKING_ZOMBIE_STARTS[index] for index in (0, 2, 5)) if has_parking else ())
-        shop_round_trip = self.contract is SHOP_ROUND_TRIP
-        shop_patrols = _SHOP_SIDE_PATROLS | _RETURN_ALLEY_PATROLS if shop_round_trip else {}
+        shop_patrols = (_SHOP_SIDE_PATROLS | _RETURN_ALLEY_PATROLS | {SHOP_TRUCK_PATROL[0]: SHOP_TRUCK_PATROL}
+                        if shop_round_trip else {})
         for index, position in enumerate((*self.contract.zombie_starts, *parking_starts, *shop_patrols)):
             patrol = shop_patrols.get(position)
             if has_rear_door and position == _REAR_ALLEY_PATROL[0]:
@@ -536,7 +582,7 @@ class DeliveryWorld(CombatWorld):
             if patrol is not None:
                 end_x, end_y = patrol[1]
                 aim_angle = math.atan2(end_y - position[1], end_x - position[0])
-            if position == _BUS_EAST_ZOMBIE_START:
+            if position in (_BUS_EAST_ZOMBIE_START, _SHOP_TERMINAL_EAST_ZOMBIE_START):
                 aim_angle = math.pi / 2
             elif position == _BRIDGE_SOUTHEAST_ZOMBIE_START:
                 aim_angle = -math.pi / 2
@@ -563,7 +609,8 @@ class DeliveryWorld(CombatWorld):
             NeighborhoodWall(2960, 1919, 80, 12, "fence", height=38),
             NeighborhoodWall(3094, 1919, 62, 12, "fence", height=38),
         ) if has_front_door else ()
-        self.walls = [replace(wall) for wall in (TOWN_BASE_WALLS if layout is None else layout.walls)]
+        base_walls = TOWN_BASE_WALLS if layout is None else layout.walls
+        self.walls = [replace(wall) for wall in (SHOP_TOWN_WALLS if shop_round_trip else base_walls)]
         if self.gate is not None:
             self.walls.append(self.gate)
         if self.front_gate is not None:
@@ -599,6 +646,7 @@ class DeliveryWorld(CombatWorld):
         self.waypoints: list[tuple[float, float]] = []
         self.first_waypoint_number = 1
         self.completed_stops: set[DeliveryStop] = set()
+        self.last_delivered_stop: DeliveryStop | None = None
         self.just_unlocked_two_stop = False
         self.bottle_pickups = list(_BOTTLE_STARTS if layout is None else layout.bottle_pickups)
         self.weapon_pickup = self.contract.weapon_pickup
@@ -614,7 +662,7 @@ class DeliveryWorld(CombatWorld):
             if not has_bridge:
                 self.bottle_pickups.append((1840, 875))
         if shop_round_trip:
-            self.bottle_pickups.append(self.bridge_puzzle.return_bottle_position)
+            self.bottle_pickups.extend((self.bridge_puzzle.return_bottle_position, (3880, 2070)))
         self.has_bottle = False
         self.bottle_flight = None
         self.bottle_impact = None
@@ -622,8 +670,15 @@ class DeliveryWorld(CombatWorld):
         self.vehicle_alarm_source = None
         self.vehicle_hit = None
         self._triggered_vehicle_alarms = set()
-        self.bus_switch_position = (_BUS_SWITCH_POSITION if has_bus_stop else None) if layout is None else layout.bus_switch
-        self.bus_speaker_position = (_BUS_SPEAKER_POSITION if has_bus_stop else None) if layout is None else layout.bus_speaker
+        if shop_round_trip:
+            self.bus_switch_position = _SHOP_TERMINAL_SWITCH_POSITION
+            self.bus_speaker_position = _SHOP_TERMINAL_SPEAKER_POSITION
+        elif layout is None:
+            self.bus_switch_position = _BUS_SWITCH_POSITION if has_bus_stop else None
+            self.bus_speaker_position = _BUS_SPEAKER_POSITION if has_bus_stop else None
+        else:
+            self.bus_switch_position = layout.bus_switch
+            self.bus_speaker_position = layout.bus_speaker
         self.bus_broadcast_cooldown = 0.0
         self.bus_broadcast_source = None
 
@@ -1149,7 +1204,9 @@ class DeliveryWorld(CombatWorld):
         if action == "pickup":
             self.parcel = "carrying"
             return True
-        self.completed_stops.add(next(stop for stop in self.remaining_stops if stop.position == target))
+        stop = next(stop for stop in self.remaining_stops if stop.position == target)
+        self.completed_stops.add(stop)
+        self.last_delivered_stop = stop
         if not self.remaining_stops:
             self.parcel = "delivered"
             if self.contract.return_point is None:

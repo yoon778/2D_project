@@ -1,5 +1,5 @@
 // Dead Route neighborhood pixel textures. Bake with: node art/environment/bake-neighborhood.cjs
-// The map is stored at half screen scale. Image y is 720 - world y * 0.3.
+// The maps are stored at half screen scale, with world y pointing north.
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const sharp = require('sharp')
@@ -7,6 +7,7 @@ const sharp = require('sharp')
 const output = path.resolve(__dirname, '../../game/assets/neighborhood')
 const neutral = [144, 144, 144]
 const roads = require('../../game/assets/neighborhood/roads.json')
+const shopRoads = require('../../game/assets/neighborhood/shop-roads.json')
 
 function texture(width, height, channels = 3) {
   const data = Buffer.alloc(width * height * channels)
@@ -201,19 +202,23 @@ function weatherPaving(image) {
 }
 
 
-function ground() {
-  const image = texture(1800, 720)
+function ground(worldSize = [3600, 2400], roadLayout = roads) {
+  const image = texture(Math.round(worldSize[0] / 2), Math.round(worldSize[1] * .3))
   const {rect, data, width, height} = image
   rect(0, 0, width, height, neutral)
   worldRect(image, 1715, 145, 3320, 2295, [116, 123, 108], 1)
+  if (roadLayout === shopRoads) {
+    worldRect(image, 3390, 1200, 4560, 2650, [116, 123, 108], 1)
+    worldRect(image, 3695, 2045, 4240, 2250, [157, 151, 135], 1.2)
+  }
   const old = southwestBlock()
   for (let row = 0; row < old.height; row++) {
     const rowBytes = old.width * 3
-    old.data.copy(data, ((row + 360) * width) * 3, row * rowBytes, (row + 1) * rowBytes)
+    old.data.copy(data, ((row + height - old.height) * width) * 3, row * rowBytes, (row + 1) * rowBytes)
   }
 
   // Continue the original approach with the same road width past its far edges.
-  const {main, alleys, main_detour} = roads
+  const {main, alleys, main_detour} = roadLayout
   const [startAlley, ...otherAlleys] = alleys
   // The first alley mouth is painted in the southwest block above.
   const pavedAlleys = [{...startAlley, junctions: startAlley.junctions.slice(1)}, ...otherAlleys, main_detour]
@@ -228,8 +233,16 @@ function ground() {
   paintRoutes(image, approaches, 0, [156, 149, 134], 1.1)
 
   // Join the old horizontal dashes and turn them north past the corner.
-  for (let x = 12 + 8 * 43; x < 1665; x += 43) rect(x, 695, 18, 1, [191, 181, 150])
-  for (let y = 670; y > 58; y -= 26) rect(1690, y, 1, 11, [191, 181, 150])
+  const oldTop = height - 720
+  for (let x = 12 + 8 * 43; x < 1665; x += 43) rect(x, oldTop + 695, 18, 1, [191, 181, 150])
+  for (let y = 670; y > 58; y -= 26) rect(1690, oldTop + y, 1, 11, [191, 181, 150])
+  if (roadLayout === shopRoads) {
+    // Worn curb and crossing outside the terminal shelter.
+    worldRect(image, 3900, 2108, 4050, 2112, [184, 170, 130])
+    for (let y = 2051; y < 2101; y += 10) {
+      worldRect(image, 3866, y, 3886, y + 4, [195, 187, 160])
+    }
+  }
   weatherPaving(image)
   return image
 }
@@ -844,7 +857,13 @@ async function save(name, image) {
 }
 
 async function main() {
+  const shopGround = save('shop-ground', ground(shopRoads.size, shopRoads))
+  if (process.argv.includes('--shop-ground')) {
+    await shopGround
+    return
+  }
   await Promise.all([
+    shopGround,
     save('ground', ground()),
     save('west-house', house(70, 57, {
       roof: [111, 126, 138], wall: [156, 163, 144], trim: [204, 193, 162],

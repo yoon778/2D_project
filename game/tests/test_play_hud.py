@@ -216,6 +216,23 @@ class PlayHUDTests(unittest.TestCase):
                     play_hud.PlayHUD._objective(self.hud, world)
                 self.assertIn(expected, [call.args[0] for call in text.call_args_list])
 
+    def test_shop_return_guidance_follows_the_last_delivered_stop_and_bridge_state(self):
+        world = self.world
+        for last, expected in ((play_hud.SHOP_STOP, "상점 순찰을 피해 복귀"),
+                               (play_hud.MANAGEMENT_STOP, "다리 닫힘 · 동쪽 우회")):
+            with self.subTest(last=last):
+                self.assertTrue(world.select_playable_contract(4))
+                self.assertTrue(world.skip_route_sequence())
+                self.assertTrue(world.interact())
+                order = (*(stop for stop in world.contract.stops if stop is not last), last)
+                for stop in order:
+                    world.player.x, world.player.y = stop.position
+                    self.assertTrue(world.interact())
+                self.assertEqual(play_hud.truck_return_guidance(world)[0], expected)
+                if last is play_hud.MANAGEMENT_STOP:
+                    world.bridge_puzzle.bridge_down = True
+                    self.assertEqual(play_hud.truck_return_guidance(world)[0], "열어둔 다리로 복귀")
+
     def test_waypoint_arrow_uses_screen_direction_and_hides_on_focus_loss(self):
         with (patch.object(play_hud, "panel"), patch.object(play_hud, "trace") as trace,
               patch.object(self.hud, "_text") as text):

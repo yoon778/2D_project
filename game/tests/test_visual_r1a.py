@@ -174,6 +174,8 @@ class MapProjectionTests(unittest.TestCase):
         for bounds in (main.TRUCK_MAP_AREA, None):
             left, bottom, scale = renderer._map_layout(*main.PLAY_MAP_VIEWPORT, world_bounds=bounds)
             for x, y in waypoints:
+                if bounds is not None and not (west <= x <= east and south <= y <= north):
+                    continue
                 with self.subTest(bounds=bounds, point=(x, y)):
                     mouse = left + x * scale, main.WINDOW_HEIGHT - 1 - (bottom + y * scale)
                     actual = renderer.map_world_at(*mouse)
@@ -185,6 +187,23 @@ class MapProjectionTests(unittest.TestCase):
         self.assertIsNone(renderer._play_map_bounds())
         self.assertFalse(renderer.map_full_view)
         self.assertIsNotNone(renderer.map_world_at(65, 350))
+
+    def test_shop_terminal_has_local_detail_and_preserves_full_map_waypoint_coordinates(self):
+        renderer = Renderer.__new__(Renderer)
+        renderer.delivery = world = main.DeliveryWorld()
+        renderer.map_full_view = False
+        self.assertTrue(world.select_playable_contract(4))
+        self.assertTrue(world.skip_route_sequence())
+        x, y = world.player.x, world.player.y = main.SHOP_TERMINAL_STOP.position
+        for bounds in (main.SHOP_TERMINAL_MAP_AREA, None):
+            with self.subTest(bounds=bounds):
+                self.assertEqual(renderer._play_map_bounds(), bounds)
+                left, bottom, scale = renderer._map_layout(*main.PLAY_MAP_VIEWPORT, world_bounds=bounds)
+                cursor = left + x * scale, main.WINDOW_HEIGHT - 1 - (bottom + y * scale)
+                point_x, point_y = renderer.map_world_at(*cursor)
+                self.assertAlmostEqual(point_x, x)
+                self.assertAlmostEqual(point_y, y)
+                renderer.toggle_map_view()
 
     def test_player_heading_draws_last_at_the_position_shared_with_a_map_pin(self):
         renderer = Renderer.__new__(Renderer)

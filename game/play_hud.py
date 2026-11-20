@@ -6,10 +6,10 @@ import pico2d.pico2d as p
 
 if __package__:
     from .combat import MAX_STAMINA
-    from .delivery import SHOP_ROUND_TRIP
+    from .delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 else:
     from combat import MAX_STAMINA
-    from delivery import SHOP_ROUND_TRIP
+    from delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 
 
 TEXT = (244, 239, 225)
@@ -64,6 +64,12 @@ def truck_return_guidance(world):
         return "추격 중 · 뒤 모퉁이로", STAMP
     if world.can_board_truck():
         return "탑승 가능 · E 길게", PAPER_GREEN
+    if world.last_delivered_stop is SHOP_STOP:
+        return "상점 순찰을 피해 복귀", PAPER_MUTED
+    if world.last_delivered_stop is MANAGEMENT_STOP:
+        if world.bridge_puzzle.bridge_down:
+            return "열어둔 다리로 복귀", PAPER_GREEN
+        return "다리 닫힘 · 동쪽 우회", PAPER_MUTED
     return "트럭 문 앞으로 이동", PAPER_MUTED
 
 

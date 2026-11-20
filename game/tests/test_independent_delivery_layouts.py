@@ -2,8 +2,9 @@ import math
 import unittest
 
 from combat import SNEAK_SPEED
-from delivery import (BUS_BROADCAST_COOLDOWN, PLAYABLE_CONTRACTS, SHELTER_ROUND_TRIP, SHOP_ROUND_TRIP,
-                      TOWN_ROADS, DeliveryWorld)
+from delivery import (BUS_BROADCAST_COOLDOWN, MANAGEMENT_STOP, PLAYABLE_CONTRACTS, SHELTER_ROUND_TRIP,
+                      SHOP_ROUND_TRIP, SHOP_STOP, SHOP_TERMINAL_STOP, SHOP_TOWN_ROADS, SHOP_TRUCK_PATROL,
+                      TOWN_SIZE, DeliveryWorld)
 from core import wall_blocks
 from zombie_navigation import can_walk_direct, find_route
 
@@ -39,9 +40,35 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
         self.assertIsNotNone(world.contract.layout.interior)
         self.assertTrue(world.select_playable_contract(4))
         self.assertIs(world.contract, SHOP_ROUND_TRIP)
-        self.assertIs(world.roads, TOWN_ROADS)
-        self.assertEqual(world.world_size, (3600, 2400))
+        self.assertIs(world.roads, SHOP_TOWN_ROADS)
+        self.assertEqual(world.world_size, (4600, 2700))
         self.assertIsNotNone(world.bridge_puzzle)
+
+    def test_terminal_extension_connects_two_roads_and_preserves_last_delivery(self):
+        terminal = SHOP_TERMINAL_STOP.position
+        self.assertGreater(terminal[0], TOWN_SIZE[0])
+        approaches = (
+            ((3380, 2240), (3650, 2240), (3650, 2075), (3885, 2075), (3885, 2195), terminal),
+            ((3380, 1720), (3725, 1720), (3725, 1850), (4150, 1850), (4150, 2075),
+             (4070, 2075), (4070, 2195), terminal),
+        )
+        for order in ((MANAGEMENT_STOP, SHOP_TERMINAL_STOP, SHOP_STOP),
+                      (SHOP_STOP, SHOP_TERMINAL_STOP, MANAGEMENT_STOP)):
+            with self.subTest(last_stop=order[-1].name):
+                world = self.select(4)
+                self.assertTrue(world.skip_route_sequence())
+                self.assertTrue(all(can_walk_direct(a, b, world.walls)
+                                    for approach in approaches for a, b in zip(approach, approach[1:])))
+                self.assertTrue(any(zombie.patrol_points == SHOP_TRUCK_PATROL for zombie in world.zombies))
+                self.assertIsNone(world.last_delivered_stop)
+                self.hold(world, "pickup", 0.50)
+                for stop in order:
+                    world.player.x, world.player.y = stop.position
+                    self.hold(world, "deliver", 1.00)
+                    self.assertIs(world.last_delivered_stop, stop)
+                self.assertTrue(world.returning)
+                world.reset()
+                self.assertIsNone(world.last_delivered_stop)
 
     def test_shelter_walls_preserve_collision_and_visibility_beside_the_door(self):
         world = self.select(3)

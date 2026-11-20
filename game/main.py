@@ -18,7 +18,8 @@ from combat_visual import CombatVisual
 from contract_selection import contract_card_at, contract_dispatch_at, draw_contract_selection, load_contract_previews
 from delivery import (BUS_STOP, DELIVERY_CONTRACTS, FRONT_HOME_STOP, INTERACTION_RANGE, MANAGEMENT_STOP,
                       PLAYABLE_CONTRACTS, REAR_ALLEY_LISTEN_POINT, REAR_HOME_STOP, SHOP_STOP,
-                      SHELTER_ROUND_TRIP, SHOP_ROUND_TRIP,
+                      SHELTER_ROUND_TRIP, SHOP_ROUND_TRIP, SHOP_TERMINAL_STOP,
+                      SHOP_TOWN_ROADS, SHOP_TOWN_SIZE, SHOP_TOWN_WALLS,
                       TOWN_BASE_WALLS, TOWN_ROADS, TOWN_SIZE, DeliveryWorld, NeighborhoodWall)
 from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEARING_DISTANCE, select_footstep_sources
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
@@ -117,6 +118,9 @@ REPAIR_FORK_HINT_DISTANCE = 105.0
 # This bend wraps around the parked truck's east end, clear of the house to its south.
 SHOP_TRUCK_COVER_PATH = ((2413, 951), (2383, 951), (2383, 875))
 SHOP_TRUCK_COVER_HINT_DISTANCE = 130.0
+SHOP_PATROL_RETURN = (SHOP_STOP.position, (1958, 955), (2290, 955), (2290, 951))
+SHOP_BRIDGE_RETURN = (MANAGEMENT_STOP.position, (2545, 1280), (2608, 1280), (2608, 987),
+                      (2445, 987), (2445, 951), (2290, 951))
 TRUCK_RETURN_NEUTRAL = (188, 184, 166)
 MAP_ROAD_INK = (91, 75, 46)
 MAP_ALLEY_INK = (100, 96, 81)
@@ -133,6 +137,7 @@ MAP_VIEW_TEXT = (243, 228, 201)
 MAP_VIEW_MUTED = (170, 158, 140)
 PLAY_MAP_VIEWPORT = (64, 104, 792, 528)
 TRUCK_MAP_AREA = (1440, 650, 3440, 2000)
+SHOP_TERMINAL_MAP_AREA = (2780, 1360, 4600, 2700)
 MAP_VIEW_BUTTON = (700, 657, 206, 34)
 HIT_MARK_DURATION = 0.14
 STATIONARY_SWING_SOUND_DELAY = 0.060
@@ -557,8 +562,11 @@ class Renderer:
             raise
 
     def load_neighborhood_ground(self):
-        layout = self.delivery.contract.layout
-        ground_file = layout.ground_file if layout is not None else "neighborhood/ground.png"
+        contract = self.delivery.contract
+        if contract is SHOP_ROUND_TRIP:
+            ground_file = "neighborhood/shop-ground.png"
+        else:
+            ground_file = contract.layout.ground_file if contract.layout is not None else "neighborhood/ground.png"
         if self.ground_file == ground_file:
             return
         world_w, world_h = self.delivery.world_size
@@ -781,9 +789,12 @@ class Renderer:
     def draw_contract_route(self, contract, viewport):
         x, top, width, height = viewport
         layout = contract.layout
-        world_size = layout.world_size if layout is not None else TOWN_SIZE
-        roads = layout.roads if layout is not None else TOWN_ROADS
-        walls = layout.walls if layout is not None else TOWN_BASE_WALLS
+        if contract is SHOP_ROUND_TRIP:
+            world_size, roads, walls = SHOP_TOWN_SIZE, SHOP_TOWN_ROADS, SHOP_TOWN_WALLS
+        elif layout is not None:
+            world_size, roads, walls = layout.world_size, layout.roads, layout.walls
+        else:
+            world_size, roads, walls = TOWN_SIZE, TOWN_ROADS, TOWN_BASE_WALLS
         left, bottom, scale = self._map_layout(x, WINDOW_HEIGHT - top - height, width, height,
                                                world_bounds=(0, 0, *world_size))
         right, upper = left + world_size[0] * scale, bottom + world_size[1] * scale
@@ -898,6 +909,10 @@ class Renderer:
 
     def _map_detail_area(self):
         contract = self.delivery.contract
+        if contract is SHOP_ROUND_TRIP:
+            player = self.delivery.player
+            if player.x > TRUCK_MAP_AREA[2] or player.y > TRUCK_MAP_AREA[3]:
+                return SHOP_TERMINAL_MAP_AREA
         return contract.layout.map_area if contract.layout is not None else (
             TRUCK_MAP_AREA if contract.truck_position is not None else None)
 
@@ -977,11 +992,14 @@ class Renderer:
         occupied = [(left + 10, top - 60, legend_right, top - 5)]
         bus_road_y = 1702 if world_bounds is not None else 1720
         layout = contract.layout
+        shop_route = contract is SHOP_ROUND_TRIP
         road_labels = (
             ((720, 80), "남쪽 큰길", MAP_ROAD_INK),
             ((3140, 958) if show_east_detour else (3110, 1007), "상점길", MAP_ALLEY_INK),
-            ((2440, bus_road_y), "정류장길", MAP_ALLEY_INK),
+            ((2440, bus_road_y), "옛 정류장길" if shop_route else "정류장길", MAP_ALLEY_INK),
         ) if layout is None else ()
+        if shop_route:
+            road_labels += (((4170, 2055), "터미널길", MAP_ALLEY_INK),)
         for point, label, color in road_labels:
             if not (west <= point[0] <= east and south <= point[1] <= north):
                 continue
@@ -992,6 +1010,11 @@ class Renderer:
         route = []
         if player is not None:
             self.draw_district_map_routes(world.contract, map_point)
+            if shop_route and world.returning:
+                if world.last_delivered_stop is SHOP_STOP:
+                    self.draw_map_route(SHOP_PATROL_RETURN, map_point, MAP_PICKUP)
+                elif world.last_delivered_stop is MANAGEMENT_STOP and bridge.bridge_down:
+                    self.draw_map_route(SHOP_BRIDGE_RETURN, map_point, MAP_SAFE)
             route = [map_point(player.x, player.y), *(map_point(*point) for point in world.waypoints)]
             for start, end in zip(route, route[1:]):
                 for dx, dy in ((-1, 0), (0, -1), (1, 0), (0, 1)):
@@ -1054,6 +1077,8 @@ class Renderer:
             occupied.append((x - 9, y - 9, x + 9, y + 9))
             self.draw_map_pin(x, y, MAP_DROPOFF)
             caption((x, y), stop.name, MAP_DROPOFF, offset=(-17 * len(stop.name) - 28, -32))
+        if shop_route and player is not None and world.returning and world.last_delivered_stop is SHOP_STOP:
+            caption(map_point(2110, 955), "상점 순찰길", MAP_PICKUP, offset=(-34, -24))
         if contract.return_point is not None and contract.truck_position is None:
             safe_x, safe_y = map_point(*contract.return_point)
             occupied.append((safe_x - 8, safe_y - 8, safe_x + 8, safe_y + 8))
@@ -1139,7 +1164,8 @@ class Renderer:
             if getattr(wall, "texture", None) == "shop" and SHOP_STOP not in contract.stops:
                 caption(map_point(wall.x + wall.width / 2, wall.y + wall.depth), "상점")
             elif getattr(wall, "texture", None) == "bus-stop" and BUS_STOP not in contract.stops:
-                caption(map_point(wall.x + wall.width / 2, wall.y + wall.depth), "정류장")
+                if not shop_route or wall.x < TOWN_SIZE[0]:
+                    caption(map_point(wall.x + wall.width / 2, wall.y + wall.depth), "옛 정류장" if shop_route else "정류장")
         if layout is not None:
             for x, y, name in layout.road_labels:
                 if all(name != stop.name for stop in contract.stops):
@@ -1185,6 +1211,9 @@ class Renderer:
                            ((2394, 1740), (2394, 1860), BUS_STOP.position)))
         if MANAGEMENT_STOP in contract.stops:
             routes.append(((2750, 987), (2750, 1400), (2960, 1400), (2960, 1740), (2435, 1740)))
+        if SHOP_TERMINAL_STOP in contract.stops:
+            routes.append((SHOP_TERMINAL_STOP.position, (4070, 2195), (4070, 2075), (4150, 2075),
+                           (4150, 1850), (3725, 1850), (3725, 1720), (2518, 1720), (2518, 1422)))
         if FRONT_HOME_STOP in contract.stops:
             routes.append(((3180, 1880), (3180, 1969), FRONT_HOME_STOP.position))
         if REAR_HOME_STOP in contract.stops:
@@ -1194,19 +1223,23 @@ class Renderer:
         if contract.layout is not None:
             routes.extend(contract.layout.detour_routes)
         for route in routes:
-            points = [map_point(*point) for point in route]
-            for start, end in zip(points, points[1:]):
-                length = math.dist(start, end)
-                if not length:
-                    continue
-                dx, dy = end[0] - start[0], end[1] - start[1]
-                edge_x, edge_y = (0, 1) if abs(dx) >= abs(dy) else (1, 0)
-                for offset in range(0, math.ceil(length), 10):
-                    a, b = offset / length, min(length, offset + 5) / length
-                    ax, ay = start[0] + dx * a, start[1] + dy * a
-                    bx, by = start[0] + dx * b, start[1] + dy * b
-                    p.draw_line(ax, ay, bx, by, *MAP_DETOUR)
-                    p.draw_line(ax + edge_x, ay + edge_y, bx + edge_x, by + edge_y, *MAP_DETOUR)
+            Renderer.draw_map_route(route, map_point, MAP_DETOUR)
+
+    @staticmethod
+    def draw_map_route(route, map_point, color):
+        points = [map_point(*point) for point in route]
+        for start, end in zip(points, points[1:]):
+            length = math.dist(start, end)
+            if not length:
+                continue
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            edge_x, edge_y = (0, 1) if abs(dx) >= abs(dy) else (1, 0)
+            for offset in range(0, math.ceil(length), 10):
+                a, b = offset / length, min(length, offset + 5) / length
+                ax, ay = start[0] + dx * a, start[1] + dy * a
+                bx, by = start[0] + dx * b, start[1] + dy * b
+                p.draw_line(ax, ay, bx, by, *color)
+                p.draw_line(ax + edge_x, ay + edge_y, bx + edge_x, by + edge_y, *color)
 
     @staticmethod
     def bridge_map_next_stop(world):
@@ -1254,7 +1287,8 @@ class Renderer:
         rectangle(64, 650, 1152, 48, MAP_VIEW_PAPER)
         rectangle(64, 650, 1152, 48, MAP_VIEW_EDGE, filled=False)
         if self._map_detail_available():
-            self.font.draw(82, 674, "배달 구역 지도" if world_bounds else "마을 전체 지도", MAP_PAPER_INK)
+            detail_title = "동쪽 배달 구역" if world_bounds == SHOP_TERMINAL_MAP_AREA else "배달 구역 지도"
+            self.font.draw(82, 674, detail_title if world_bounds else "마을 전체 지도", MAP_PAPER_INK)
             x, y, width, height = MAP_VIEW_BUTTON
             rectangle(x, y, width, height, MAP_LABEL)
             rectangle(x, y, width, height, MAP_LABEL_EDGE, filled=False)
@@ -1274,6 +1308,7 @@ class Renderer:
         self.font.draw(side + 24, 602, "다음 목표", MAP_VIEW_TEXT)
         self.font.draw(side + 238, 602, f"{len(world.completed_stops)} / {len(world.contract.stops)}", MAP_VIEW_TEXT)
         truck_route = world.contract.truck_position is not None
+        order_hints = []
         if world.returning:
             objective = "출발 트럭으로 복귀"
             accent = SAFE_GREEN
@@ -1290,8 +1325,17 @@ class Renderer:
             remaining = world.remaining_stops
             objective = f"남은 배송지 {len(remaining)}곳" if len(remaining) > 1 else remaining[0].name
             target, accent = "배송함에서 E 길게", MAP_VIEW_TEXT
+            if world.contract is SHOP_ROUND_TRIP:
+                for stop, hint in ((SHOP_STOP, "상점 마지막 · 짧은 순찰길"),
+                                   (MANAGEMENT_STOP, "관리실 마지막 · 다리 준비")):
+                    if stop in remaining:
+                        order_hints.append(hint)
         self.font.draw(side + 24, 566, objective, accent)
-        self.font.draw(side + 24, 532, target, MAP_VIEW_TEXT)
+        if order_hints:
+            for hint, y in zip(order_hints, (542, 520) if len(order_hints) > 1 else (532,)):
+                self.font.draw(side + 24, y, hint, MAP_VIEW_TEXT)
+        else:
+            self.font.draw(side + 24, 532, target, MAP_VIEW_TEXT)
         p.draw_line(side + 24, 504, side + 312, 504, *MAP_VIEW_EDGE)
         self.draw_map_checklist(world, side)
         rectangle(64, 40, 29, 27, MAP_VIEW_PAPER)
@@ -1312,9 +1356,11 @@ class Renderer:
         for row, stop in enumerate(world.contract.stops):
             y = 449 - row * 28
             completed = stop in world.completed_stops
+            last = world.contract is SHOP_ROUND_TRIP and world.returning and stop is world.last_delivered_stop
             self.draw_map_pin(left + 8, y, MAP_COMPLETED if completed else MAP_DROPOFF)
-            self.font.draw(left + 24, y, stop.name, MAP_VIEW_MUTED if completed else MAP_VIEW_TEXT)
-            self.font.draw(right - 62, y, "완료" if completed else "남음", MAP_VIEW_MUTED if completed else MAP_VIEW_TEXT)
+            color = SAFE_GREEN if last else MAP_VIEW_MUTED if completed else MAP_VIEW_TEXT
+            self.font.draw(left + 24, y, stop.name, color)
+            self.font.draw(right - 62, y, "마지막" if last else "완료" if completed else "남음", color)
         p.draw_line(left, 370, right, 370, *MAP_VIEW_EDGE)
         self.font.draw(left, 348, "장치와 우회로", MAP_VIEW_TEXT)
 
@@ -1325,7 +1371,10 @@ class Renderer:
         if world.bus_switch_position is not None:
             cooldown = world.bus_broadcast_cooldown
             district = world.contract.layout is not None
-            title = "스피커 유도" if district else "정류장 안내방송"
+            if world.contract is SHOP_ROUND_TRIP:
+                title = "동쪽 정류장 방송"
+            else:
+                title = "스피커 유도" if district else "정류장 안내방송"
             detour = "서쪽 우회" if district else "동·서 골목"
             status = f"대기 {math.ceil(cooldown)}초" if cooldown > 0 else detour
             features.append(("B", f"{title} · {status}", cooldown > 0, MAP_PICKUP))

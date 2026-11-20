@@ -3,7 +3,8 @@ import unittest
 
 from game.combat import SNEAK_SPEED, Zombie
 from game.core import WALK_SPEED, Wall, wall_blocks
-from game.delivery import BUS_BROADCAST_COOLDOWN, BUS_STOP, FRONT_HOME_STOP, DeliveryWorld, _SHOP_SIDE_PATROLS
+from game.delivery import (BUS_BROADCAST_COOLDOWN, BUS_STOP, FRONT_HOME_STOP, SHOP_TERMINAL_STOP,
+                           DeliveryWorld, _SHOP_SIDE_PATROLS)
 from game.zombie_navigation import can_walk_direct, find_route
 
 
@@ -92,7 +93,7 @@ class DistrictGimmickTests(unittest.TestCase):
 
     def test_bus_has_two_passable_approaches_each_time_it_is_a_delivery_stop(self):
         world = self.world
-        for index in (0, 2, 3):
+        for index in (0, 2):
             with self.subTest(contract=index):
                 self.assertTrue(world.select_contract(index))
                 for approach_x in (2170, 2394):
@@ -109,17 +110,17 @@ class DistrictGimmickTests(unittest.TestCase):
         self.assertTrue(world.skip_route_sequence())
         self.assertTrue(self.hold(0.50))
         world.zombies = [zombie for zombie in world.zombies
-                         if (zombie.x, zombie.y) in ((2338, 1865), (2390, 1850))]
+                         if math.dist((zombie.x, zombie.y), SHOP_TERMINAL_STOP.position) < 100]
         self.assertEqual(len(world.zombies), 2)
-        self.move((2512, 1422))
-        for waypoint in ((2512, 1688), (2290, 1688), (2290, 1720)):
+        self.move((4150, 1850))
+        for waypoint in ((4150, 2070), (3985, 2070)):
             self.walk(waypoint)
             self.assertTrue(all(zombie.state == "idle" for zombie in world.zombies))
         self.assertTrue(self.hold(0.70))
         world.update(0.05)
         self.assertTrue(all(zombie.state == "investigate" and zombie.target == world.bus_speaker_position
                             for zombie in world.zombies))
-        for waypoint in ((2394, 1740), (2394, 1860), BUS_STOP.position):
+        for waypoint in ((4070, 2070), (4070, 2195), SHOP_TERMINAL_STOP.position):
             self.walk(waypoint)
             self.assertTrue(all(zombie.state != "chase" for zombie in world.zombies))
         self.assertTrue(self.hold_in_world(60))

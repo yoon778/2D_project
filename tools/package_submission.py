@@ -41,7 +41,7 @@ def runtime_files():
     files.update(ASSETS / "cutscenes" / name for name in ("waybill.png", "alley.png", "delivered.png"))
     files.update(ASSETS / "neighborhood" / name
                  for name in ("ground.png", "repair-yard-ground.png", "warehouse-ground.png",
-                              "shelter-ground.png", "shelter-shelf.png",
+                              "shelter-ground.png", "shelter-shelf.png", "shop-ground.png", "shop-roads.json",
                               "west-house.png", "east-house.png", "fence.png", "iron-gate.png",
                               "shop.png", "bus-stop.png", "streetlamp.png", "workshop.png",
                               "west-house-side.png", "east-house-side.png", "roads.json",
