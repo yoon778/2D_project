@@ -112,6 +112,7 @@ MAP_PLAYER_INK = (19, 73, 130)
 MAP_PLAYER_RADIUS = 14
 PUZZLE_DOT = (255, 211, 72)
 PUZZLE_MARKER_DISTANCE = 210.0
+REPAIR_FORK_HINT_DISTANCE = 105.0
 MAP_ROAD_INK = (91, 75, 46)
 MAP_ALLEY_INK = (100, 96, 81)
 MAP_PICKUP = (168, 85, 27)
@@ -2344,6 +2345,11 @@ class Renderer:
                 bridge = delivery.bridge_puzzle
                 if (focused and self.pause_page is None and not self.bridge_note_open
                         and not self.abandon_confirmation and (bridge is None or not bridge.panel_open)):
+                    if delivery.repair_gate_wall is not None and delivery.district_gimmicks_active:
+                        fork = delivery.contract.layout.detour_routes[0][0]
+                        if math.dist(origin, fork) <= REPAIR_FORK_HINT_DISTANCE and not any(
+                                wall_blocks(origin, fork, wall) for wall in delivery.walls):
+                            self.play_hud.draw_repair_fork(*self.project(*fork))
                     self.draw_nearby_action(*foot)
             else:
                 self.draw_delivery_result()
@@ -2910,7 +2916,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
             player_hit = world.player_hp < hp_before
             bottle_impact = world.bottle_impact if delivery_run and active else None
             renderer.update_bottle_pulse(dt if active else math.inf, bottle_impact)
-            gate_sound = shutter_sound = bus_sound = cabinet_sound = None
+            gate_sound = metal_close_sound = bus_sound = cabinet_sound = None
             parcel_picked_up = parcel_dropped = False
             if delivery_run:
                 gate_was_closed = world.gate is not None
@@ -2933,6 +2939,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     pressed.clear()
                     mouse_held = False
                 gate_opened = completed and gate_was_closed and world.gate is None
+                gate_closed = completed and not gate_was_closed and world.gate is not None
                 front_gate_opened = completed and front_gate_was_closed and world.front_gate is None
                 shutter_closed = completed and not shutter_was_closed and world.shutter_closed
                 bus_sound = world.bus_broadcast_source if completed else None
@@ -2941,11 +2948,11 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                                   and world.result == "playing")
                 if gate_opened or front_gate_opened:
                     gate_sound = world.gate_position if gate_opened else world.front_gate_position
-                if shutter_closed:
-                    shutter_sound = world.shutter_position
+                if gate_closed or shutter_closed:
+                    metal_close_sound = world.gate_position if gate_closed else world.shutter_position
                 if completed and not cabinet_was_open and world.cabinet_open:
                     cabinet_sound = world.cabinet_position
-                if gate_sound is not None or shutter_sound is not None:
+                if gate_sound is not None or metal_close_sound is not None:
                     renderer.reset_streetlights()
                     renderer.light = None
             ending = delivery_run and was_playing and world.result in ("delivered", "defeated")
@@ -3061,8 +3068,8 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 if gate_sound is not None:
                     sound_distance, sound_pan = sound_position(listener, gate_sound)
                     zombie_audio.play_gate_open(sound_distance, pan=sound_pan)
-                if shutter_sound is not None:
-                    sound_distance, sound_pan = sound_position(listener, shutter_sound)
+                if metal_close_sound is not None:
+                    sound_distance, sound_pan = sound_position(listener, metal_close_sound)
                     zombie_audio.play_shutter_close(sound_distance, pan=sound_pan)
                 if cabinet_sound is not None:
                     sound_distance, sound_pan = sound_position(listener, cabinet_sound)

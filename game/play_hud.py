@@ -43,6 +43,7 @@ INTERACTION_LABELS = {
     "pickup": ("택배 수령 · 길게", "택배 수령 중", TEAL),
     "deliver": ("택배 전달 · 길게", "택배 전달 중", TEAL),
     "gate": ("철문 열기 · 길게", "철문 여는 중", AMBER),
+    "close_gate": ("철문 닫기 · 길게", "철문 닫는 중", AMBER),
     "front_gate": ("앞문 철문 열기 · 길게", "앞문 철문 여는 중", AMBER),
     "shutter": ("셔터 닫기 · 길게", "셔터 닫는 중", AMBER),
     "bus_broadcast": ("안내방송 켜기 · 길게", "안내방송 켜는 중", AMBER),
@@ -290,6 +291,21 @@ class PlayHUD:
             filled = round(track_width * min(1.0, max(0.0, progress)))
             if filled:
                 fill(left + 5, top + 33, filled, 4, (*TEAL, 255))
+
+    def draw_repair_fork(self, x, y):
+        directions = (
+            ("철문 · 짧음 · 개방 소음", AMBER, ((6, 13), (6, 1), (2, 5), (6, 1), (10, 5))),
+            ("서쪽 우회 · 길지만 엄폐 가능", TEAL, ((13, 6), (1, 6), (5, 2), (1, 6), (5, 10))),
+        )
+        width = max(self._label(label, SMALL, color)[1] for label, color, _ in directions) + 44
+        left = max(8, min(self.width - width - 8, round(x - width / 2)))
+        top = max(8, min(self.height - 64, round(self.height - 1 - y) + 26))
+        panel(left, top, width, 56)
+        fill(left + 10, top + 28, width - 20, 1, SEPARATOR)
+        for row, (label, color, arrow) in enumerate(directions):
+            center = top + 14 + row * 28
+            trace(left + 10, center - 6, arrow, color)
+            self._text(label, left + 32, center, SMALL, color)
 
     def reset_delivery(self):
         if self._attack_label is not None:

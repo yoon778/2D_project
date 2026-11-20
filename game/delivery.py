@@ -26,7 +26,7 @@ INTERACTION_RANGE = 42.0
 MAX_WAYPOINTS = 8
 _WAYPOINT_REACH = 32.0
 _INTERACTION_HOLD_TIMES = {
-    "pickup": 0.50, "deliver": 1.00, "gate": 0.70, "shutter": 0.70,
+    "pickup": 0.50, "deliver": 1.00, "gate": 0.70, "close_gate": 0.70, "shutter": 0.70,
     "bridge_key": 0.50, "bridge_panel": 0.70, "board_truck": 0.70,
     "bus_broadcast": 0.70, "front_gate": 0.70,
     "search_cabinet": 0.65,
@@ -49,6 +49,7 @@ _TRUCK_TRAVEL = 720.0
 _TRUCK_SIZE = (144, 34)
 _TRUCK_CAB_OFFSET = _TRUCK_SIZE[0] * (27 / 96)
 GATE_NOISE_RANGE = 230.0
+GATE_CLOSE_NOISE_RANGE = 95.0
 FRONT_GATE_NOISE_RANGE = 120.0
 BUS_BROADCAST_NOISE_RANGE = 310.0
 BUS_BROADCAST_COOLDOWN = 12.0
@@ -543,6 +544,7 @@ class DeliveryWorld(CombatWorld):
         else:
             self.gate_position = _REAR_GATE_POSITION
             self.gate = NeighborhoodWall(3140, 2190, 50, 12, "iron-gate", height=38) if has_rear_door else None
+        self.repair_gate_wall = self.gate if self.contract is REPAIR_ROUND_TRIP else None
         self.front_gate_position = _FRONT_GATE_POSITION if has_front_door else None
         self.front_gate = NeighborhoodWall(3040, 1919, 54, 12, "iron-gate", height=38) if has_front_door else None
         self.front_gate_fences = (
@@ -894,6 +896,11 @@ class DeliveryWorld(CombatWorld):
         return ((self.contract.layout is None or self.district_gimmicks_active)
                 and self._gate_in_reach(self.gate, self.gate_position))
 
+    def can_close_gate(self):
+        wall = self.repair_gate_wall
+        return (self.returning and self.gate is None
+                and self._gate_in_reach(wall, self.gate_position) and self._passage_clear(wall))
+
     def can_open_front_gate(self):
         return self.district_gimmicks_active and self._gate_in_reach(self.front_gate, self.front_gate_position)
 
@@ -919,7 +926,11 @@ class DeliveryWorld(CombatWorld):
         if (math.dist(origin, self.shutter_position) > INTERACTION_RANGE
                 or any(wall_blocks(origin, self.shutter_position, wall) for wall in self.walls)):
             return False
-        blockers = (self.shutter_wall,)
+        return self._passage_clear(self.shutter_wall)
+
+    def _passage_clear(self, wall):
+        origin = (self.player.x, self.player.y)
+        blockers = (wall,)
         if not can_walk_direct(origin, origin, blockers):
             return False
         for zombie in self.zombies:
@@ -997,6 +1008,8 @@ class DeliveryWorld(CombatWorld):
             return ("pickup" if self.parcel == "waiting" else "deliver", target)
         if self.can_open_gate():
             return "gate", self.gate_position
+        if self.can_close_gate():
+            return "close_gate", self.gate_position
         if self.can_open_front_gate():
             return "front_gate", self.front_gate_position
         if self.can_start_bus_broadcast():
@@ -1064,6 +1077,12 @@ class DeliveryWorld(CombatWorld):
             self.gate = None
             self._clear_zombie_routes()
             self._emit_noise(GATE_NOISE_RANGE, target)
+            return True
+        if action == "close_gate":
+            self.gate = self.repair_gate_wall
+            self.walls.append(self.gate)
+            self._clear_zombie_routes()
+            self._emit_noise(GATE_CLOSE_NOISE_RANGE, target)
             return True
         if action == "front_gate":
             self.walls.remove(self.front_gate)
