@@ -5,13 +5,13 @@ import math
 from pathlib import Path
 
 if __package__:
-    from .combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES, CombatWorld, Zombie
+    from .combat import HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES, CombatWorld, Zombie
     from .core import PLAYER_RADIUS, Player, Wall, wall_blocks, wall_entry
     from .delivery_layouts import (INTERIOR_DELIVERY, REPAIR_YARD, WAREHOUSE, DeliveryLayout, NeighborhoodWall,
                                    perimeter_walls)
     from .zombie_navigation import can_walk_direct
 else:
-    from combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES, CombatWorld, Zombie
+    from combat import HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES, CombatWorld, Zombie
     from core import PLAYER_RADIUS, Player, Wall, wall_blocks, wall_entry
     from delivery_layouts import (INTERIOR_DELIVERY, REPAIR_YARD, WAREHOUSE, DeliveryLayout, NeighborhoodWall,
                                   perimeter_walls)
@@ -35,6 +35,7 @@ _INTERACTION_HOLD_TIMES = {
     "bridge_key": 0.50, "bridge_panel": 0.70, "bridge_motor_test": 0.70, "board_truck": 0.70,
     "bus_broadcast": 0.70, "front_gate": 0.70,
     "search_cabinet": 0.65, "power_lights": 0.70, "power_shutter": 0.70,
+    "pry_gate": 0.70,
 }
 TRUCK_ARRIVAL_SECONDS = 1.20
 TRUCK_PARKING_SECONDS = 0.30
@@ -161,7 +162,8 @@ class DeliveryContract:
 
     @property
     def truck_door_position(self):
-        return self.return_point if self.truck_position is not None else None
+        if self.truck_position is not None:
+            return self.return_point if self.return_point is not None else self.pickup
 
     @property
     def truck_driver_exit(self):
@@ -928,7 +930,8 @@ class DeliveryWorld(CombatWorld):
 
     def _on_attack_impact(self, angle):
         origin = self.player.x, self.player.y
-        dx, dy = ATTACK_RANGE * math.cos(angle), ATTACK_RANGE * math.sin(angle)
+        reach = self.armed_attack_reach
+        dx, dy = reach * math.cos(angle), reach * math.sin(angle)
         end = origin[0] + dx, origin[1] + dy
         closest, entry = self._first_wall_hit(origin, end)
         if not self._is_vehicle(closest):

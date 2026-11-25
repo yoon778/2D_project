@@ -155,6 +155,8 @@ class CombatWorld:
     clear_on_zombie_death = True
     player_max_hp = PLAYER_MAX_HP
     bat_max_uses = None
+    armed_attack_reach = ATTACK_RANGE
+    armed_attack_noise = _ATTACK_NOISE_RANGE
     sprint_speed = SPRINT_SPEED
     zombie_sight_half_angle = math.pi
     world_size = (WORLD_WIDTH, WORLD_HEIGHT)
@@ -208,7 +210,7 @@ class CombatWorld:
             stationary_front_right=(not unarmed and facing == "front_right"
                                     and (full_swing or bool(stationary_front_right))),
         )
-        self._emit_noise(_PUNCH_NOISE_RANGE if unarmed else _ATTACK_NOISE_RANGE)
+        self._emit_noise(_PUNCH_NOISE_RANGE if unarmed else self.armed_attack_noise)
         return True
 
     def _resolve_result(self):
@@ -412,7 +414,7 @@ class CombatWorld:
                 hits = (primary,) if primary is not None else ()
             else:
                 object_hit = self._on_attack_impact(attack.angle)
-                hits = tuple(self._strike_targets(attack.angle))
+                hits = tuple(self._strike_targets(attack.angle, reach=self.armed_attack_reach))
                 primary = self._primary_strike_target(hits, attack.angle)
                 if self.bat_uses_left and (object_hit or hits):
                     self.bat_uses_left -= 1

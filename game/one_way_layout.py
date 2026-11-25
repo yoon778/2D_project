@@ -1,0 +1,72 @@
+"""One delivery across the eastern end of the existing shop district."""
+
+if __package__:
+    from .delivery import DeliveryContract, DeliveryStop, SHOP_TOWN_ROADS, SHOP_TOWN_SIZE, SHOP_TOWN_WALLS
+    from .delivery_layouts import DeliveryLayout, InteriorRoom, NeighborhoodWall
+else:
+    from delivery import DeliveryContract, DeliveryStop, SHOP_TOWN_ROADS, SHOP_TOWN_SIZE, SHOP_TOWN_WALLS
+    from delivery_layouts import DeliveryLayout, InteriorRoom, NeighborhoodWall
+
+
+WARNING_START = (3680, 1720)
+TIMED_SHUTTER = NeighborhoodWall(3770, 1802, 16, 96, "parking-shutter", height=66)
+PRY_GATE = NeighborhoodWall(3770, 1906, 16, 80, "iron-gate", height=54)
+PRY_POSITION = (3745, 1945)
+HEAVY_PATROL = ((4436, 1842), (4208, 1842))
+
+_TRUCK = (2290, 917)
+_PICKUP = (2290, 951)
+_SHELTER = InteriorRoom(4250, 1880, 150, 146, 88, 68)
+_DELIVERY = DeliveryStop("대피소 보급실", (4325, 1970))
+_AREA = (1730, 810, 4540, 2470)
+_FORK = (3725, 1850)
+_APPROACH = (_PICKUP, (2600, 951), (2600, 1330), (2900, 1330),
+             (2900, 1720), (3725, 1720), _FORK)
+_SHELTER_ROUTE = ((4150, 1850), (4325, 1850), _DELIVERY.position)
+MAIN_ROUTE = (*_APPROACH, *_SHELTER_ROUTE)
+DETOUR_ROUTE = (*_APPROACH, (3725, 2075), (4150, 2075), *_SHELTER_ROUTE)
+PRY_ROUTE = (*_APPROACH, (3690, 1918), PRY_POSITION, (3805, 1945), (3805, 1850), *_SHELTER_ROUTE)
+
+_west, _south, _east, _north = _AREA
+_BOUNDARY = (
+    NeighborhoodWall(_west, _south, _east - _west, 16, "fence", height=54, tiled_fence=True),
+    NeighborhoodWall(_west, _north - 16, _east - _west, 16, "fence", height=54, tiled_fence=True),
+    NeighborhoodWall(_west, _south + 16, 16, _north - _south - 32, "fence", height=54, tiled_fence=True),
+    NeighborhoodWall(_east - 16, _south + 16, 16, _north - _south - 32, "fence", height=54, tiled_fence=True),
+)
+_DIVIDER = tuple(NeighborhoodWall(3770, low, 16, high - low, "fence", height=54)
+                 for low, high in ((_south + 16, TIMED_SHUTTER.y), (1898, PRY_GATE.y),
+                                   (1986, 2035), (2115, _north - 16)))
+
+_EXISTING_WALLS = tuple(
+    wall for wall in SHOP_TOWN_WALLS
+    if wall.x + wall.width > _west and wall.x < _east and wall.y + wall.depth > _south and wall.y < _north
+    and (wall.x, wall.y) != (_SHELTER.x, _SHELTER.y)
+)
+_WALLS = (
+    *_EXISTING_WALLS,
+    *_BOUNDARY,
+    *_DIVIDER,
+    NeighborhoodWall(2080, 903, 112, 44, "abandoned-car", height=36),
+    NeighborhoodWall(4280, 1780, 96, 39, "parked-car", height=36),
+    *_SHELTER.perimeter(),
+    NeighborhoodWall(4279, 1968, 24, 37, "interior-shelf", height=38),
+)
+
+ONE_WAY_CONTRACT = DeliveryContract(
+    "막힌 도로", "멈춘 트럭에서 택배를 꺼내 대피소 보급실로 전달", "보통",
+    _DELIVERY.position, ((2660, 1050), (2865, 1520), (3200, 1706), (3700, 2030),
+                         (3870, 1850), (3990, 2075), (4165, 1815)),
+    (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, truck_position=_TRUCK, number=1,
+    weapon_pickup=(3690, 1918),
+    layout=DeliveryLayout(
+        "neighborhood/shop-ground.png", SHOP_TOWN_ROADS, _WALLS,
+        road_labels=((2410, 920, "막힌 도로"), (3580, 1720, "큰길"),
+                     (3640, 2075, "창고 우회로"), (4315, 1940, "대피소")),
+        detour_routes=(DETOUR_ROUTE[len(_APPROACH) - 1:],),
+        streetlights=((2345, 978), (2610, 1308), (2910, 1710), (3396, 1748),
+                      (3688, 1735), (3788, 1850), (3786, 2075), (4160, 1855), (4396, 1870)),
+        bottle_pickups=((2350, 955), (3380, 1715), (3685, 1868), (4140, 1874)),
+        world_size=SHOP_TOWN_SIZE, map_area=_AREA, interior=_SHELTER,
+    ),
+)

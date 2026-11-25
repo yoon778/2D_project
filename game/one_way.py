@@ -1,0 +1,150 @@
+"""One-way delivery through the shutter and service alleys."""
+from dataclasses import replace
+import math
+
+if __package__:
+    from .combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
+    from .core import wall_blocks
+    from .delivery import DeliveryWorld, INTERACTION_RANGE
+    from .one_way_layout import HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION, TIMED_SHUTTER, WARNING_START
+else:
+    from combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
+    from core import wall_blocks
+    from delivery import DeliveryWorld, INTERACTION_RANGE
+    from one_way_layout import HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION, TIMED_SHUTTER, WARNING_START
+
+
+SHUTTER_WARNING_SECONDS = 8.0
+SHUTTER_TRIGGER_RANGE = 90.0
+CROWBAR_REACH = 54.0
+CROWBAR_SWING_NOISE = 270.0
+SHUTTER_CLOSE_NOISE = 190.0
+PRY_GATE_NOISE = 230.0
+
+
+class OneWayWorld(DeliveryWorld):
+    one_way = True
+    contract = ONE_WAY_CONTRACT
+    pry_position = PRY_POSITION
+
+    @property
+    def available_contracts(self):
+        return (self.contract,)
+
+    def select_contract(self, index):
+        return index == 0 and self.select_playable_contract(self.contract.number)
+
+    def select_playable_contract(self, number):
+        if number != self.contract.number:
+            return False
+        self.reset()
+        return True
+
+    def reset(self):
+        super().reset()
+        self.has_crowbar = False
+        self.crowbar_equipped = False
+        self.pry_gate = replace(PRY_GATE)
+        self.walls.append(self.pry_gate)
+        self.timed_shutter = replace(TIMED_SHUTTER)
+        self.timed_shutter_position = (
+            self.timed_shutter.x + self.timed_shutter.width / 2,
+            self.timed_shutter.y + self.timed_shutter.depth / 2,
+        )
+        self.shutter_status = "waiting"
+        self.shutter_seconds_remaining = 0.0
+        self.route_sound = ()
+        if HEAVY_PATROL:
+            (x, y), (next_x, next_y) = HEAVY_PATROL[:2]
+            self.zombies.append(Zombie(x, y, aim_angle=math.atan2(next_y - y, next_x - x),
+                                       state="patrol", patrol_points=HEAVY_PATROL,
+                                       appearance=HEAVY_ZOMBIE_APPEARANCE))
+
+    @property
+    def weapon_name(self):
+        return "쇠지렛대" if self.crowbar_equipped else "나무 배트"
+
+    @property
+    def armed_attack_reach(self):
+        return CROWBAR_REACH if self.crowbar_equipped else super().armed_attack_reach
+
+    @property
+    def armed_attack_noise(self):
+        return CROWBAR_SWING_NOISE if self.crowbar_equipped else super().armed_attack_noise
+
+    def _can_change_weapons(self):
+        return (self.attack is None and self.result == "playing"
+                and self.player_hp > 0 and not self.route_sequence_active)
+
+    @property
+    def nearby_weapon(self):
+        if self.weapon_pickup is not None and self._can_change_weapons() and self._near(self.weapon_pickup):
+            return self.weapon_pickup
+
+    def pick_up_weapon(self):
+        if self.nearby_weapon is None:
+            return False
+        self.weapon_pickup = None
+        self.has_crowbar = True
+        self.crowbar_equipped = True
+        return True
+
+    def can_swap_weapon(self):
+        return self.has_crowbar and self._can_change_weapons()
+
+    def swap_weapon(self):
+        if not self.can_swap_weapon():
+            return False
+        self.crowbar_equipped = not self.crowbar_equipped
+        return True
+
+    def _near(self, position, *, ignore_wall=None):
+        origin = (self.player.x, self.player.y)
+        return (math.dist(origin, position) <= INTERACTION_RANGE
+                and not any(wall is not ignore_wall and wall_blocks(origin, position, wall)
+                            for wall in self.walls))
+
+    def _available_interaction(self):
+        action = super()._available_interaction()
+        if (action is None and self.parcel == "carrying" and self.crowbar_equipped
+                and self.pry_gate is not None and self._can_change_weapons()
+                and self._near(self.pry_position, ignore_wall=self.pry_gate)):
+            return ("pry_gate", self.pry_position)
+        return action
+
+    def interact(self):
+        interaction = self._available_interaction()
+        if interaction is None or interaction[0] != "pry_gate":
+            return super().interact()
+        self.walls.remove(self.pry_gate)
+        self.pry_gate = None
+        self._clear_zombie_routes()
+        self._emit_noise(PRY_GATE_NOISE, self.pry_position)
+        self.route_sound += (("pry_open", self.pry_position),)
+        return True
+
+    def update(self, dt, axis_x=0.0, axis_y=0.0, *, facing_hint=None, sprint=False, sneak=False):
+        self.route_sound = ()
+        super().update(dt, axis_x, axis_y, facing_hint=facing_hint, sprint=sprint, sneak=sneak)
+
+    def _advance_world_objects(self, dt):
+        super()._advance_world_objects(dt)
+        if self.parcel != "carrying" or self.shutter_status == "closed":
+            return
+        if self.shutter_status == "waiting":
+            if math.dist((self.player.x, self.player.y), WARNING_START) <= SHUTTER_TRIGGER_RANGE:
+                self.shutter_status = "warning"
+                self.shutter_seconds_remaining = SHUTTER_WARNING_SECONDS
+                self.route_sound += (("shutter_warning", self.timed_shutter_position),)
+            return
+        self.shutter_seconds_remaining = max(0.0, self.shutter_seconds_remaining - dt)
+        if self.shutter_seconds_remaining > 1e-9:
+            return
+        if not self._passage_clear(self.timed_shutter):
+            self.shutter_status = "blocked"
+            return
+        self.shutter_status = "closed"
+        self.walls.append(self.timed_shutter)
+        self._clear_zombie_routes()
+        self._emit_noise(SHUTTER_CLOSE_NOISE, self.timed_shutter_position)
+        self.route_sound += (("shutter_close", self.timed_shutter_position),)
