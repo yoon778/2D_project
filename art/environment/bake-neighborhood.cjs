@@ -331,6 +331,94 @@ function workshop() {
   return image
 }
 
+function repairReception() {
+  const front = texture(122, 100)
+  const side = texture(56, 55)
+  const brickTone = [181, 133, 104]
+  const trim = [218, 185, 132]
+  flatRoof(front, 45, [156, 117, 88])
+  vent(front, 10, 11, 20, 15)
+  vent(front, 36, 11, 20, 15)
+  front.rect(78, 10, 29, 20, [84, 74, 65])
+  front.rect(78, 10, 27, 17, [178, 148, 107])
+  front.rect(80, 12, 23, 13, [125, 99, 80])
+  brick(front, 45, 100, brickTone)
+  front.rect(0, 45, 122, 4, [114, 79, 65])
+  for (const x of [7, 46]) {
+    front.rect(x, 57, 36, 43, [72, 68, 64])
+    grain(front, x + 2, 60, 32, 37, [128, 131, 126])
+    for (let y = 63; y < 96; y += 4) {
+      front.rect(x + 2, y, 32, 1, [83, 91, 89])
+      front.rect(x + 2, y + 1, 32, 1, [149, 154, 143])
+    }
+  }
+  front.rect(6, 51, 110, 5, trim)
+  for (let x = 8; x < 112; x += 8) line(front, x, 51, x + 3, 55, [96, 82, 65])
+  door(front, 93, 64, 17, 35, [112, 111, 97], trim)
+  brick(side, 0, 55, shade(brickTone, -17))
+  side.rect(0, 0, 56, 4, [116, 80, 64])
+  side.rect(0, 50, 56, 5, [96, 91, 81])
+  windowFrame(side, 7, 17, 17, 14, trim)
+  vent(side, 35, 32, 13, 11)
+  return [front, side]
+}
+
+function shippingOffice() {
+  const front = texture(132, 100)
+  const side = texture(56, 55)
+  const steel = [113, 153, 171]
+  const trim = [176, 194, 184]
+  flatRoof(front, 45, [91, 128, 143])
+  for (let x = 6; x < 127; x += 5) front.rect(x, 5, 1, 34, [65, 97, 117])
+  for (const x of [18, 51, 84]) vent(front, x, 12, 23, 13)
+  for (const [image, y] of [[front, 45], [side, 0]]) {
+    grain(image, 0, y, image.width, 55, steel)
+    for (let x = 3; x < image.width; x += 6) image.rect(x, y + 4, 1, 46, [75, 113, 133])
+    image.rect(0, y, image.width, 4, [70, 96, 113])
+    image.rect(0, y + 50, image.width, 5, [75, 87, 91])
+  }
+  for (const x of [7, 45, 83]) windowFrame(front, x, 57, 27, 14, trim)
+  front.rect(4, 77, 124, 4, [179, 164, 106])
+  for (const x of [13, 46, 79]) {
+    front.rect(x, 83, 22, 17, [58, 76, 87])
+    front.rect(x + 1, 84, 20, 12, [89, 127, 146])
+    front.rect(x + 1, 84, 20, 1, trim)
+  }
+  windowFrame(side, 9, 15, 15, 18, trim)
+  door(side, 34, 14, 14, 38, [72, 113, 133], trim)
+  return [front, side]
+}
+
+function aidMark(image, x, y, size) {
+  image.rect(x, y, size, size, [63, 120, 99])
+  const bar = Math.round(size / 5)
+  const offset = Math.floor((size - bar) / 2)
+  const ivory = [214, 218, 181]
+  image.rect(x + offset, y + bar, bar, size - 2 * bar, ivory)
+  image.rect(x + bar, y + offset, size - 2 * bar, bar, ivory)
+}
+
+function shelterCheckpoint() {
+  const front = texture(72, 78)
+  const side = texture(56, 40)
+  const plaster = [170, 177, 150]
+  const trim = [195, 199, 177]
+  gabledRoof(front, 38, [108, 138, 120], 'slate')
+  aidMark(front, 30, 19, 13)
+  for (const [image, y] of [[front, 38], [side, 0]]) {
+    grain(image, 0, y, image.width, 40, plaster)
+    image.rect(0, y, image.width, 3, [87, 118, 105])
+    image.rect(0, y + 21, image.width, 3, [94, 138, 114])
+    image.rect(0, y + 37, image.width, 3, [111, 120, 108])
+  }
+  aidMark(front, 7, 45, 15)
+  door(front, 29, 46, 15, 31, [74, 111, 99], trim)
+  windowFrame(front, 49, 48, 16, 18, trim)
+  windowFrame(side, 7, 9, 19, 16, trim)
+  aidMark(side, 36, 12, 13)
+  return [front, side]
+}
+
 
 function shop() {
   const image = texture(130, 103)
@@ -857,6 +945,15 @@ async function save(name, image) {
 }
 
 async function main() {
+  const landmarks = () => [
+    ['repair-reception', repairReception()],
+    ['shipping-office', shippingOffice()],
+    ['shelter-checkpoint', shelterCheckpoint()],
+  ].flatMap(([name, [front, side]]) => [save(name, front), save(name + '-side', side)])
+  if (process.argv.includes('--district-landmarks')) {
+    await Promise.all(landmarks())
+    return
+  }
   const shopGround = save('shop-ground', ground(shopRoads.size, shopRoads))
   if (process.argv.includes('--shop-ground')) {
     await shopGround
@@ -864,6 +961,7 @@ async function main() {
   }
   await Promise.all([
     shopGround,
+    ...landmarks(),
     save('ground', ground()),
     save('west-house', house(70, 57, {
       roof: [111, 126, 138], wall: [156, 163, 144], trim: [204, 193, 162],

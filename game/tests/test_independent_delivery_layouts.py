@@ -1,11 +1,15 @@
 import math
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from combat import SNEAK_SPEED
 from delivery import (BUS_BROADCAST_COOLDOWN, MANAGEMENT_STOP, PLAYABLE_CONTRACTS, SHELTER_ROUND_TRIP,
                       SHOP_ROUND_TRIP, SHOP_STOP, SHOP_TERMINAL_STOP, SHOP_TOWN_ROADS, SHOP_TRUCK_PATROL,
                       TOWN_SIZE, DeliveryWorld)
 from core import wall_blocks
+from flashlight import Flashlight
+from main import GROUND_SCALE_Y, Renderer, WALL_TEXTURE_SIZES
 from zombie_navigation import can_walk_direct, find_route
 
 
@@ -45,6 +49,32 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
         self.assertIs(world.roads, SHOP_TOWN_ROADS)
         self.assertEqual(world.world_size, (4600, 2700))
         self.assertIsNotNone(world.bridge_puzzle)
+
+    def test_delivery_landmarks_show_their_front_side_and_roof_in_the_beam(self):
+        for number, texture, origin in (
+            (1, "repair-reception", (1360, 735)),
+            (2, "shipping-office", (1033, 855)),
+            (3, "shelter-checkpoint", (978, 756)),
+        ):
+            with self.subTest(number=number):
+                world = self.select(number)
+                wall, = [wall for wall in world.walls if wall.texture == texture]
+                angle = math.atan2(wall.y - origin[1], wall.x + wall.width - origin[0])
+                light = Flashlight(origin, angle, world.walls, world.world_size)
+                renderer = Renderer.__new__(Renderer)
+                renderer.project = lambda x, y: (x - origin[0] + 640, (y - origin[1]) * GROUND_SCALE_Y + 360)
+                renderer.ground_scale = lambda: GROUND_SCALE_Y
+                front = SimpleNamespace(h=WALL_TEXTURE_SIZES[texture][1])
+                side = SimpleNamespace(h=WALL_TEXTURE_SIZES[texture + "-side"][1])
+                renderer.neighborhood_walls = {texture: front, texture + "-side": side}
+                renderer.draw_wall_plane = Mock()
+                renderer.wall(wall, (light.outline(),))
+
+                draws = renderer.draw_wall_plane.call_args_list
+                front_draws = [draw for draw in draws if draw.args[0] is front]
+                self.assertTrue(any(draw.args[3] == 1 for draw in front_draws))
+                self.assertTrue(any(draw.args[2] == 0 and draw.args[3] < 1 for draw in front_draws))
+                self.assertTrue(any(draw.args[0] is side for draw in draws))
 
     def test_expanded_districts_connect_the_farther_delivery_stops(self):
         for number, minimum in ((1, 800), (2, 800), (3, 1000)):

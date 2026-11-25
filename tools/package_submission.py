@@ -44,6 +44,9 @@ def runtime_files():
                               "shelter-ground.png", "shelter-shelf.png", "shop-ground.png", "shop-roads.json",
                               "west-house.png", "east-house.png", "fence.png", "iron-gate.png",
                               "shop.png", "bus-stop.png", "streetlamp.png", "workshop.png",
+                              "repair-reception.png", "repair-reception-side.png",
+                              "shipping-office.png", "shipping-office-side.png",
+                              "shelter-checkpoint.png", "shelter-checkpoint-side.png",
                               "west-house-side.png", "east-house-side.png", "roads.json",
                               "parked-car.png", "abandoned-car.png", "dumpster.png", "mailbox.png", "planter.png",
                               "bicycle.png", "trash-bags.png", "metal-bin.png", "recycling-bin.png", "empty-bottle.png"))

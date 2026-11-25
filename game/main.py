@@ -58,6 +58,12 @@ WALL_TEXTURE_SIZES = {
     "west-house-side": [56, 55],
     "east-house-side": [56, 55],
     "workshop": [100, 100],
+    "repair-reception": [122, 100],
+    "repair-reception-side": [56, 55],
+    "shipping-office": [132, 100],
+    "shipping-office-side": [56, 55],
+    "shelter-checkpoint": [72, 78],
+    "shelter-checkpoint-side": [56, 40],
     "fence": [50, 23],
     "iron-gate": [25, 23],
     "shop": [130, 103],
@@ -71,7 +77,8 @@ WALL_TEXTURE_ALIASES = {"parking-shutter": "iron-gate", "interior-wall": "worksh
                         "interior-shelf": "shelter-shelf"}
 BRIDGE_TERRAIN = {"bridge-channel", "bridge-raised"}
 LOW_OBSTACLE_TEXTURES = ("parked-car", "abandoned-car", "dumpster", "shelter-shelf")
-BUILDING_TEXTURES = {"west-house", "east-house", "shop", "workshop"}
+BUILDING_TEXTURES = {"west-house", "east-house", "shop", "workshop",
+                     "repair-reception", "shipping-office", "shelter-checkpoint"}
 BUILDING_FADE_OUT = .16
 BUILDING_FADE_IN = .20
 PROP_TEXTURE_SIZES = {

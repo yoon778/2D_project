@@ -35,9 +35,14 @@ _LANDMARK_EDGE = (74, 86, 68)
 _CAR_EDGE = (122, 70, 56)
 _CAR_GLASS = (224, 178, 147)
 _FENCE = (132, 124, 101)
-_BUILDING_TYPES = {"workshop", "west-house", "east-house", "shop", "bus-stop"}
+_DISTRICT_LANDMARK_COLORS = {
+    "repair-reception": (171, 116, 84),
+    "shipping-office": (112, 142, 153),
+    "shelter-checkpoint": (121, 151, 112),
+}
+_BUILDING_TYPES = {"workshop", "west-house", "east-house", "shop", "bus-stop", *_DISTRICT_LANDMARK_COLORS}
 _RESIDENCES = {"west-house", "east-house"}
-_LANDMARKS = {"shop", "bus-stop"}
+_LANDMARKS = {"shop", "bus-stop", *_DISTRICT_LANDMARK_COLORS}
 _CARS = {"abandoned-car", "parked-car"}
 
 _EDGE_TONES = ((0, (196, 172, 132)), (1, (211, 190, 150)), (3, (220, 201, 167)),
@@ -187,7 +192,8 @@ def draw_base(rectangle, draw_line, bounds, scale, world_size, roads, walls, *,
         else:
             landmark = kind in _LANDMARKS
             box(x + 5, y - 5, east + 5, north - 5, _ROOF_SHADOW)
-            box(x, y, east, north, MAP_LANDMARK if landmark else MAP_BUILDING)
+            fill = _DISTRICT_LANDMARK_COLORS.get(kind, MAP_LANDMARK if landmark else MAP_BUILDING)
+            box(x, y, east, north, fill)
             box(x, y, east, north, _LANDMARK_EDGE if landmark else _ROOF_EDGE, filled=False)
             if wall.width * scale >= 15 and wall.depth * scale >= 10:
                 box(x + 6, y + 6, east - 6, y + 12, _ROOF_LINE)
