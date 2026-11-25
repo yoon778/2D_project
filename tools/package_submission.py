@@ -89,6 +89,8 @@ def runtime_files():
         add_sprite(files, path.parent, source)
     files.update(ASSETS / "zombie" / f"{appearance}-{atlas}.png"
                  for appearance in ("maintenance", "resident") for atlas in ("base", "attack"))
+    files.update(ASSETS / "zombie" / f"{appearance}-silhouette.json"
+                 for appearance in ("maintenance", "resident"))
     for atlas in ("base", "attack"):
         path, source = metadata_assets(f"zombie/heavy-{atlas}.json")
         files.add(path)

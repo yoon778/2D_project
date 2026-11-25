@@ -1,4 +1,4 @@
-// Paint character-specific materials onto the approved directional motion atlases.
+// Paint character-specific materials and head silhouettes onto the directional motion atlases.
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
@@ -42,6 +42,21 @@ const materials = {
 const vestBounds = [[32, 49], [34, 49], [31, 42], [30, 44], [32, 49], [37, 50], [39, 50], [32, 47]]
 const zipperX = [40, 44, null, null, null, null, null, 36]
 const directions = [0, 1, 1, 1, 0, -1, -1, -1]
+const headgear = {
+  maintenance: {
+    top: -4,
+    rows: [[-5, 4], [-7, 6], [-8, 7], [-9, 8], [-10, 9], [-10, 9],
+      [-11, 10], [-11, 10], [-11, 10], [-12, 11], [-12, 11], [-10, 9]],
+    shades: palette('cbab62', 'a48749', '75623c', rig.outline),
+  },
+  resident: {
+    top: 0,
+    rows: [[-4, 4], [-7, 6], [-8, 8], [-10, 9], [-11, 10], [-11, 10],
+      [-12, 11], [-12, 11], [-12, 11], [-13, 11], [-13, 12], [-13, 12],
+      [-13, 12], [-13, 12], [-12, 12], [-12, 11], [-11, 10], [-10, 10]],
+    shades: [...materials.resident.hair, rgb(rig.outline)],
+  },
+}
 
 function readCell(atlas, col, row) {
   const cell = Buffer.alloc(size * size * 4)
@@ -149,6 +164,40 @@ function residentHair(col, x, y, hex, center) {
   return materials.resident.hair[streak < 15 ? 0 : streak < 20 ? 1 : 2]
 }
 
+function gearSpan(name, facing, row) {
+  const shape = headgear[name]
+  const span = shape.rows[row - shape.top]
+  if (!span) return null
+  const side = directions[facing]
+  if (name === 'resident' && row >= 8) {
+    // The long hair falls behind the head instead of tracing the nose side.
+    const shift = Math.round((8 - row) * side / 4)
+    return [span[0] + shift, span[1] + shift]
+  }
+  if (name === 'maintenance' && row >= 4 && facing !== 4) {
+    return [span[0] + Math.min(0, side) * 3, span[1] + Math.max(0, side) * 3]
+  }
+  return span
+}
+
+function gearColor(name, facing, x, y, original) {
+  const span = gearSpan(name, facing, y)
+  if (!span || x < span[0] || x > span[1]) return null
+  const [low, high] = span
+  const shades = headgear[name].shades
+  const inside = row => {
+    const bounds = gearSpan(name, facing, row)
+    return bounds && bounds[0] <= x && x <= bounds[1]
+  }
+  const outer = x === low || x === high || !inside(y - 1) || !inside(y + 1)
+  if (name === 'resident') {
+    // Preserve the face, ears and neck over the hair on the forward side.
+    if (original && y > 5 && (original !== rig.outline || outer || Math.abs(x) <= 8)) return null
+    return shades[outer ? 3 : y < 5 && x < 2 ? 0 : y < 12 ? 1 : 2]
+  }
+  return shades[outer ? 3 : y < 2 && x < 6 ? 0 : y < 5 ? 1 : 2]
+}
+
 function isArmPixel(attack, row, at, cell) {
   return Boolean(attack?.layers[row] && Object.values(attack.layers[row]).some(layer =>
     layer[at + 3] && layer[at] === cell[at] && layer[at + 1] === cell[at + 1] && layer[at + 2] === cell[at + 2]))
@@ -158,15 +207,23 @@ function paintCell(cell, idle, name, col, row, kind, attack) {
   const out = Buffer.from(cell)
   const head = headBounds(idle)
   const posedHead = headBounds(cell)
+  if (posedHead.top === size) return out
   const headOffset = [Math.round(posedHead.center - head.center), posedHead.top - head.top]
   const bodyBottom = rig.facings[facings[col]].hipY + 2
   const paint = materials[name]
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const at = pixel(x, y)
-    if (!cell[at + 3]) continue
-    const hex = color(cell, at)
+    const hex = cell[at + 3] ? color(cell, at) : null
     const [restX, restY] = restCoordinates(x, y, col, row, kind, headOffset, attack)
     const shade = cloth.indexOf(hex)
+    const headColor = y > 0 && y < size - 1 && x > 0 && x < size - 1 &&
+      gearColor(name, col, Math.round(restX - head.center), Math.round(restY - head.top), hex)
+    if (headColor && !(kind === 'attack' && isArmPixel(attack, row, at, cell))) {
+      headColor.copy(out, at)
+      out[at + 3] = 255
+      continue
+    }
+    if (!hex) continue
     const arm = kind === 'attack' && shade >= 0 && isArmPixel(attack, row, at, cell)
     const garment = shade >= 0 && (arm || (restY >= 23 && restY <= bodyBottom &&
       (shade < 4 || nearCloth(cell, x, y))))
@@ -189,9 +246,44 @@ function paintCell(cell, idle, name, col, row, kind, attack) {
   return out
 }
 
-function verifyAlpha(original, variant) {
-  assert.deepEqual([variant.width, variant.height], [original.width, original.height])
-  for (let i = 3; i < original.data.length; i += 4) assert.equal(variant.data[i], original.data[i])
+function changedOpaqueRows(source, cell) {
+  const rows = {}
+  for (let y = 0; y < size; y++) {
+    const spans = []
+    let start = null, changed = false
+    for (let x = 0; x <= size; x++) {
+      const at = pixel(x, y) + 3
+      const alpha = x < size ? cell[at] : 0
+      if (x < size && source[at] !== alpha) {
+        assert.equal(alpha, 255)
+        assert.ok(x > 0 && x < size - 1 && y > 0 && y < size - 1)
+        changed = true
+      }
+      if (alpha) start ??= x
+      else if (start !== null) {
+        spans.push([start, x - 1])
+        start = null
+      }
+    }
+    if (changed) rows[y] = spans
+  }
+  return rows
+}
+
+function verifyConnectedAdditions(original, variant) {
+  const visited = new Set()
+  for (let at = 3; at < original.length; at += 4) if (original[at]) visited.add((at - 3) / 4)
+  for (const i of visited) {
+    const x = i % size, y = Math.floor(i / size)
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+      const nx = x + dx, ny = y + dy
+      if (nx < 0 || nx >= size || ny < 0 || ny >= size || !variant[pixel(nx, ny) + 3]) continue
+      visited.add(ny * size + nx)
+    }
+  }
+  for (let at = 3; at < variant.length; at += 4) {
+    if (variant[at]) assert.ok(visited.has((at - 3) / 4), 'Silhouette has detached pixels')
+  }
 }
 
 async function preview(file, rows, scale) {
@@ -214,6 +306,7 @@ async function main() {
   await fs.mkdir(review, {recursive: true})
   for (const name of Object.keys(materials)) {
     const painted = {}
+    const silhouettes = {base: {}, attack: {}}
     for (const [kind, atlas] of Object.entries(original)) {
       const target = asInfo(Buffer.alloc(atlas.data.length), atlas.width, atlas.height)
       let changed = 0
@@ -221,15 +314,22 @@ async function main() {
         const source = readCell(atlas, col, row)
         const facing = kind === 'base' && row === 13 ? 1 : col
         const cell = paintCell(source, idle[facing], name, facing, row, kind, attacks[facing])
-        if (!cell.equals(source)) changed++
+        if (!cell.equals(source)) {
+          changed++
+          const mask = changedOpaqueRows(source, cell)
+          assert.ok(Object.keys(mask).length > 0, `${name} ${kind} ${col},${row} still shares the base silhouette`)
+          silhouettes[kind][`${col * size},${row * size}`] = mask
+          verifyConnectedAdditions(source, cell)
+        }
         writeCell(target, cell, col, row)
       }
       assert.equal(changed, kind === 'base' ? 233 : 96)
       const file = path.join(assets, `${name}-${kind}.png`)
       await encode(target).png().toFile(file)
       painted[kind] = await decode(file)
-      verifyAlpha(atlas, painted[kind])
+      assert.ok(target.data.equals(painted[kind].data))
     }
+    await fs.writeFile(path.join(assets, `${name}-silhouette.json`), JSON.stringify(silhouettes) + '\n')
     for (const col of facings.keys()) {
       const pose = readCell(painted.base, col, 0)
       assert.deepEqual(readCell(painted.base, col, 12), pose)
@@ -242,7 +342,7 @@ async function main() {
   }
   await preview('idle-at-game-scale.png', [original.base, variants.maintenance.base, variants.resident.base]
     .map(atlas => [atlas, 0]), 1.2)
-  console.log('Verified 2 zombie appearances: 233 base + 96 attack poses each, exact alpha and idle recovery.')
+  console.log('Verified 2 zombie appearances: 233 base + 96 attack poses each, connected alpha and idle recovery.')
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

@@ -25,6 +25,23 @@ const gait = {
   bodyLean: 0.085,
 }
 
+// The head-on stance needs one more row for the forward boot. Shift every
+// stride sample equally so the projected contact distances stay the same.
+const frontGait = {...gait, strideNative: gait.strideNative.map(distance => distance - 2)}
+
+async function renderSprint(facing, empty, options) {
+  const result = await renderSprintAtlas(facing, facing === 'front' ? frontGait : gait, empty, options)
+  if (facing === 'front') {
+    for (let row = cell - 1; row < height; row += cell) {
+      const firstAlpha = row * width * 4 + 3
+      for (let x = 0; x < width; x++) {
+        assert.equal(result.pixels[firstAlpha + x * 4], 0, 'Front sprint boot reaches the cell edge')
+      }
+    }
+  }
+  return result
+}
+
 function extractFrame(index) {
   return {left: index % 4 * cell, top: Math.floor(index / 4) * cell, width: cell, height: cell}
 }
@@ -76,7 +93,7 @@ async function bake(facing, check) {
   const slug = facing.replaceAll('_', '-')
   const results = []
   for (const empty of [false, true]) {
-    const result = await renderSprintAtlas(facing, gait, empty)
+    const result = await renderSprint(facing, empty)
     const {pixels, joints, facing: worldDirection} = result
     assert.equal(pixels.length, width * height * 4)
     validateContacts(facing, worldDirection, joints)
@@ -106,5 +123,5 @@ async function main() {
   console.log('Eight poses and flat-contact distances verified for all eight sprint directions')
 }
 
-module.exports = {gait}
+module.exports = {renderSprint}
 if (require.main === module) main().catch(error => {console.error(error); process.exitCode = 1})

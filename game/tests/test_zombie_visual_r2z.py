@@ -214,31 +214,51 @@ class ZombiePoseTests(unittest.TestCase):
             return SimpleNamespace(h=canvas_size[1], clip_draw=Mock())
 
         visual = self.visual
+        visual.metadata = {
+            name: json.loads(path.read_text(encoding="utf-8"))
+            for name, path in (("zombie", combat_visual.ZOMBIE_METADATA_PATH),
+                               ("zombie_attack", combat_visual.ZOMBIE_ATTACK_METADATA_PATH))
+        }
         with patch.object(combat_visual, "load_atlas", side_effect=mock_atlas) as load:
             visual.load_zombie_appearances()
             for appearance in ("maintenance", "resident"):
                 base_key = f"{appearance}_zombie"
                 attack_key = f"{appearance}_zombie_attack"
-                self.assertIs(visual.metadata[base_key], visual.metadata["zombie"])
-                self.assertIs(visual.metadata[attack_key], visual.metadata["zombie_attack"])
                 for facing, angle in FACINGS:
                     with self.subTest(appearance=appearance, facing=facing):
                         visual.reset_zombie_animation()
                         zombie = Zombie(300, 300, angle, appearance=appearance)
-                        poses = visual.metadata["zombie"]["facings"][facing]
+                        visual.update_zombie(zombie, 0, 0)
+                        poses = visual.metadata[base_key]["facings"][facing]
+                        original = visual.metadata["zombie"]["facings"][facing]["idle"]
+                        frame = poses["idle"]
+                        row, start = next(
+                            (int(row), x)
+                            for row, spans in frame["opaque_rows"].items()
+                            for low, high in spans
+                            for x in range(low, high + 1)
+                            if not any(lo <= x <= hi for lo, hi in original["opaque_rows"].get(row, ()))
+                        )
+                        left, bottom, _, height = visual.zombie_rect(zombie, 100, 200)
+                        scale = visual.metadata[base_key]["scale"]
+                        added = (left + (start + .5) * scale, bottom + height - (row + .5) * scale)
+                        self.assertTrue(visual.zombie_contains(zombie, 100, 200, *added))
+                        zombie.appearance = "classic"
+                        self.assertFalse(visual.zombie_contains(zombie, 100, 200, *added))
+                        zombie.appearance = appearance
                         visual.update_zombie(zombie, 9, 0)
                         self.assertEqual(visual._zombie_pose(zombie), (base_key, poses["walk"][1]))
                         zombie.stun_remaining = STUN_DURATION
                         self.assertEqual(visual._zombie_pose(zombie), (base_key, poses["hit"][0]))
                         zombie.stun_remaining = 0
                         zombie.attack = ZombieAttack(angle, facing, .3)
-                        frame = visual.metadata["zombie_attack"]["facings"][facing][6]
+                        frame = visual.metadata[attack_key]["facings"][facing][6]
                         self.assertEqual(visual._zombie_pose(zombie), (attack_key, frame))
                         visual.draw_zombie(zombie, 100, 200)
                         visual.images[attack_key].clip_draw.assert_called()
                         zombie.hp = 0
                         self.assertEqual(visual._zombie_pose(zombie),
-                                         (base_key, visual.metadata["zombie"]["frames"]["dead"]))
+                                         (base_key, visual.metadata[base_key]["frames"]["dead"]))
             heavy_base = f"{HEAVY_ZOMBIE_APPEARANCE}_zombie"
             heavy_attack = f"{HEAVY_ZOMBIE_APPEARANCE}_zombie_attack"
             self.assertIsNot(visual.metadata[heavy_base], visual.metadata["zombie"])
@@ -258,16 +278,39 @@ class ZombiePoseTests(unittest.TestCase):
             visual.load_zombie_appearances()
             self.assertEqual(load.call_count, 6)
 
-    def test_delivery_appearance_atlases_keep_original_alpha(self):
+    def test_delivery_appearance_masks_match_their_own_atlas_pixels(self):
         for atlas, metadata_path in (("base", combat_visual.ZOMBIE_METADATA_PATH),
                                      ("attack", combat_visual.ZOMBIE_ATTACK_METADATA_PATH)):
             source = json.loads(metadata_path.read_text(encoding="utf-8"))
             original = main.load_wall_alpha(metadata_path.parent / source["image"])
+            appearances = {}
             for appearance in ("maintenance", "resident"):
                 with self.subTest(appearance=appearance, atlas=atlas):
                     variant = metadata_path.parent / f"{appearance}-{atlas}.png"
-                    self.assertTrue(main.load_wall_alpha(variant) == original,
-                                    "Variants must keep the original pixel-picking mask")
+                    alpha = main.load_wall_alpha(variant)
+                    appearances[appearance] = alpha
+                    self.assertNotEqual(alpha, original)
+                    data = json.loads(variant.with_stem(f"{appearance}-silhouette").with_suffix(".json")
+                                      .read_text(encoding="utf-8"))
+                    layout = combat_visual._zombie_silhouette_layout(source, variant.name, data[atlas])
+                    if atlas == "base":
+                        frames = [layout["frames"]["dead"]]
+                        for poses in layout["facings"].values():
+                            frames.extend((poses["idle"], *poses["walk"], *poses["hit"]))
+                            frames.extend(frame for pair in poses["resume"] for frame in pair)
+                    else:
+                        frames = [frame for poses in layout["facings"].values() for frame in poses]
+                    for frame in frames:
+                        x, y, width, height = frame["clip_topleft"]
+                        differs = False
+                        for row in range(height):
+                            mask = bytearray(width)
+                            for low, high in frame["opaque_rows"].get(str(row), ()):
+                                mask[low:high + 1] = bytes([255]) * (high - low + 1)
+                            self.assertEqual(mask, alpha[y + row][x:x + width], (x, y, row))
+                            differs |= mask != original[y + row][x:x + width]
+                        self.assertTrue(differs, (x, y))
+            self.assertNotEqual(appearances["maintenance"], appearances["resident"])
 
 
 class ZombieQueueTests(unittest.TestCase):

@@ -39,6 +39,29 @@ def _locked_walk_boundary(legacy_time, hit_time):
     return round(locked_time, 12)
 
 
+def _zombie_silhouette_layout(layout, filename, masks):
+    """Reuse the authored poses and replace only changed alpha rows."""
+    def with_mask(frame):
+        x, y, _, _ = frame["clip_topleft"]
+        return {**frame, "opaque_rows": {**frame["opaque_rows"], **masks[f"{x},{y}"]}}
+
+    if "frames" not in layout:
+        return {**layout, "image": filename,
+                "facings": {name: [with_mask(frame) for frame in frames]
+                            for name, frames in layout["facings"].items()}}
+
+    facings = {}
+    for name, poses in layout["facings"].items():
+        facings[name] = {
+            "idle": with_mask(poses["idle"]),
+            "walk": [with_mask(frame) for frame in poses["walk"]],
+            "hit": [with_mask(frame) for frame in poses["hit"]],
+            "resume": [[with_mask(frame) for frame in pair] for pair in poses["resume"]],
+        }
+    return {**layout, "image": filename, "facings": facings,
+            "frames": {name: with_mask(frame) for name, frame in layout["frames"].items()}}
+
+
 class CombatVisual:
     display_scale = 1.0
 
@@ -66,18 +89,22 @@ class CombatVisual:
             raise
 
     def load_zombie_appearances(self):
-        """Load the delivery atlases and the heavy zombie's own pose data once."""
+        """Load delivery atlases and their matching pixel masks once."""
         if f"{ZOMBIE_APPEARANCES[1]}_zombie" in self.images:
             return
         images = {}
         metadata = {}
+        folder = ZOMBIE_METADATA_PATH.parent
         for appearance in (*ZOMBIE_APPEARANCES[1:], HEAVY_ZOMBIE_APPEARANCE):
+            if appearance != HEAVY_ZOMBIE_APPEARANCE:
+                silhouettes = json.loads((folder / f"{appearance}-silhouette.json").read_text(encoding="utf-8"))
             for source, suffix in (("zombie", "base"), ("zombie_attack", "attack")):
                 key = f"{appearance}_{source}"
-                layout = self.metadata[source]
-                path = ZOMBIE_METADATA_PATH.parent / f"{appearance}-{suffix}.png"
+                path = folder / f"{appearance}-{suffix}.png"
                 if appearance == HEAVY_ZOMBIE_APPEARANCE:
                     layout = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+                else:
+                    layout = _zombie_silhouette_layout(self.metadata[source], path.name, silhouettes[suffix])
                 images[key] = load_atlas(path, layout["canvas_size"])
                 metadata[key] = layout
         self.images.update(images)

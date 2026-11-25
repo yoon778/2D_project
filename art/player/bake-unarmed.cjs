@@ -2,8 +2,8 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const sharp = require('sharp')
-const {renderWalkAtlas, renderSprintAtlas} = require('./consistent-walk.cjs')
-const {gait} = require('./bake-sprint.cjs')
+const {renderWalkAtlas} = require('./consistent-walk.cjs')
+const {renderSprint} = require('./bake-sprint.cjs')
 const {build, atlas} = require('./r2c8-combat-assets.cjs')
 const {buildStationaryCells} = require('./r2sf-front-right.cjs')
 const {poses} = require('./swing-studies/r2sf6-arm/bake-swing.cjs')
@@ -32,7 +32,7 @@ async function main() {
     for (const empty of parcelHidden.has(facing) ? [false] : [false, true]) {
       const options = {empty, unarmed: true}
       const walk = await renderWalkAtlas(facing, undefined, options)
-      const sprint = await renderSprintAtlas(facing, gait, empty, {unarmed: true})
+      const sprint = await renderSprint(facing, empty, {unarmed: true})
       const punchSource = combat[`attack_stationary_${facing}`]
       let cells, punch
       if (facing === 'front_right') {
