@@ -313,6 +313,53 @@ class CombatSpriteTests(unittest.TestCase):
         for draw in roof_draws:
             self.assertEqual(tuple(draw.kwargs["mask"]), tuple((x, y + wall.height) for x, y in mask))
 
+    def test_shop_perimeter_facades_repeat_only_across_the_lit_span(self):
+        world = DeliveryWorld()
+        world.select_playable_contract(4)
+        width, height = world.world_size
+        for origin, direction, axis, boundary in (
+            ((110, 80), math.pi, 0, 14),
+            ((4200, 2530), math.pi / 2, 1, height - 14),
+            ((190, 105), -math.pi / 2, 1, 14),
+            ((4450, 2075), 0, 0, width - 14),
+        ):
+            with self.subTest(origin=origin):
+                light = Flashlight(origin, direction, world.walls, world.world_size)
+                outline = light.outline()
+                wall, = [wall for wall in world.walls if wall.height == 54
+                         and tuple(main.wall_edge_spans(wall, outline, axis, boundary))]
+                (low, high), = main.wall_edge_spans(wall, outline, axis, boundary)
+                renderer = main.Renderer.__new__(main.Renderer)
+                scale = main.GROUND_SCALE_Y
+                renderer.ground_scale = lambda: scale
+                renderer.project = lambda x, y: (x - origin[0] + 640, (y - origin[1]) * scale + 360)
+                texture = object()
+                renderer.neighborhood_walls = {"fence": SimpleNamespace(w=50, h=23, texture=texture)}
+                with (patch.object(main.p, "renderer", object(), create=True),
+                      patch.object(main.p, "SDL_RenderGeometry", return_value=0) as geometry):
+                    renderer.wall(wall, (Flashlight(origin, direction + math.pi, world.walls,
+                                                    world.world_size).outline(),))
+                    self.assertFalse(any(draw.args[1] is texture for draw in geometry.call_args_list))
+                    geometry.reset_mock()
+                    renderer.wall(wall, (outline,))
+                faces = [draw.args[2] for draw in geometry.call_args_list
+                         if draw.args[1] is texture and max(v.tex_coord.y for v in draw.args[2]) == 1]
+                self.assertGreater(len(faces), 1)
+                tile_end = low
+                for vertices in faces:
+                    foot = [v for v in vertices if v.tex_coord.y == 1]
+                    if axis == 0:
+                        self.assertGreater(len({v.position.x for v in vertices}), 1)
+                        start, end = [origin[1] + (360 - v.position.y) / scale for v in foot]
+                    else:
+                        start, end = [origin[0] + v.position.x - 640 for v in foot]
+                    self.assertAlmostEqual(start, tile_end, places=3)
+                    self.assertAlmostEqual(end - start, (foot[1].tex_coord.x - foot[0].tex_coord.x) * 100,
+                                           places=3)
+                    self.assertLessEqual(end - start, 100.001)
+                    tile_end = end
+                self.assertAlmostEqual(tile_end, high, places=3)
+
     def test_building_fade_reverses_from_current_opacity_and_resets(self):
         renderer = main.Renderer.__new__(main.Renderer)
         renderer.camera = (150, 100)

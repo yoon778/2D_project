@@ -616,7 +616,7 @@ class DeliveryWorld(CombatWorld):
         base_walls = TOWN_BASE_WALLS if layout is None else layout.walls
         self.walls = [replace(wall) for wall in (SHOP_TOWN_WALLS if shop_round_trip else base_walls)]
         if self.contract is PLAYABLE_CONTRACTS.get(self.contract.number):
-            self.walls.extend(perimeter_walls(self.world_size))
+            self.walls.extend(perimeter_walls(self.world_size, tiled_fence=shop_round_trip))
         self.warehouse_power_choice: str | None = None
         self.warehouse_power_nodes = {}
         self.warehouse_shutter_wall = None

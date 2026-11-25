@@ -13,6 +13,7 @@ class NeighborhoodWall(Wall):
     texture: str
     height: int = 110
     oblique: bool = False
+    tiled_fence: bool = False
 
 
 @dataclass(frozen=True)
@@ -82,14 +83,14 @@ def _road(*points, width):
     return {"points": points, "width": width}
 
 
-def perimeter_walls(world_size):
+def perimeter_walls(world_size, *, tiled_fence=False):
     width, height = world_size
     edge = 14
     return (
-        NeighborhoodWall(0, 0, width, edge, "fence", height=54),
-        NeighborhoodWall(0, height - edge, width, edge, "fence", height=54),
-        NeighborhoodWall(0, edge, edge, height - 2 * edge, "fence", height=54),
-        NeighborhoodWall(width - edge, edge, edge, height - 2 * edge, "fence", height=54),
+        NeighborhoodWall(0, 0, width, edge, "fence", height=54, tiled_fence=tiled_fence),
+        NeighborhoodWall(0, height - edge, width, edge, "fence", height=54, tiled_fence=tiled_fence),
+        NeighborhoodWall(0, edge, edge, height - 2 * edge, "fence", height=54, tiled_fence=tiled_fence),
+        NeighborhoodWall(width - edge, edge, edge, height - 2 * edge, "fence", height=54, tiled_fence=tiled_fence),
     )
 
 

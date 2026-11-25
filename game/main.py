@@ -1526,12 +1526,16 @@ class Renderer:
         textured = isinstance(wall, NeighborhoodWall)
         texture = WALL_TEXTURE_ALIASES.get(wall.texture, wall.texture) if textured else None
         image = self.neighborhood_walls.get(texture)
+        if textured and wall.tiled_fence and image is not None:
+            self.draw_perimeter_fence(wall, image, x, y, depth, outlines, beam_mask,
+                                      glow_outline=glow_outline, opacity=opacity)
+            return
         oblique = image is not None and wall.oblique
         low_obstacle = image is not None and texture in LOW_OBSTACLE_TEXTURES
         building = texture in BUILDING_TEXTURES
         shutter = textured and wall.texture == "parking-shutter"
         long_shutter = shutter and wall.depth > wall.width
-        # The tall shutter and perimeter reuse the short gate and fence textures.
+        # Tall barriers reuse the source texture's front and cap rows.
         texture_height = 38 if shutter or texture == "fence" else height
         seam = (image.h - round(texture_height / 2)) / image.h if image is not None else 0.5
         if oblique:
@@ -1618,6 +1622,48 @@ class Renderer:
                 if highlight:
                     self.draw_wall_outline(roof, roof_bounds, edge_color, mask=mask)
 
+    def draw_perimeter_fence(self, wall, image, x, y, depth, outlines, beam_mask, *, glow_outline, opacity):
+        width, height = wall.width, wall.height
+        self.draw_wall_plane(None, quad(x, y, width, depth + height), 0, 1, (0, 0, 0), opacity=opacity)
+        if wall.depth > width:
+            boundary = wall.x + width if wall.x == 0 else wall.x
+            inner_x, outer_x = (x + width, x) if wall.x == 0 else (x, x + width)
+            # Give the depth-aligned wall a visible face inside its projected footprint.
+            top_x = outer_x + (inner_x - outer_x) / 4
+            face = ((inner_x, y), (inner_x, y + depth),
+                    (top_x, y + depth + height), (top_x, y + height))
+            cap = ((top_x, y + height), (top_x, y + depth + height),
+                   (outer_x, y + depth + height), (outer_x, y + height))
+            axis, offset, length = 0, wall.y, wall.depth
+            face_shade = (155, 131, 103)
+        else:
+            boundary = wall.y + wall.depth if wall.y == 0 else wall.y
+            inner_y = y + depth if wall.y == 0 else y
+            face = quad(x, inner_y, width, height)
+            cap = quad(x, y + height, width, depth)
+            axis, offset, length = 1, wall.x, width
+            face_shade = (178, 147, 105)
+
+        cap_shade = (140, 123, 102)
+        seam = (image.h - 19) / image.h
+        roof_mask = [(px, py + height) for px, py in beam_mask] if beam_mask else None
+        passes = [(glow_outline, None, dim_color(face_shade), dim_color(cap_shade))] if glow_outline else []
+        passes.extend((outline, roof_mask if index == 0 else None, face_shade, cap_shade)
+                      for index, outline in enumerate(outlines))
+        tile_width = image.w * 2
+        for outline, mask, lit_face, lit_cap in passes:
+            for low, high in wall_edge_spans(wall, outline, axis, boundary):
+                start, end = max(0, low - offset), min(length, high - offset)
+                for index in range(math.floor(start / tile_width), math.ceil(end / tile_width)):
+                    tile = index * tile_width
+                    left, right = max(start, tile), min(end, tile + tile_width)
+                    bounds = (left / length, 0, right / length, 1)
+                    texture_u = ((left - tile) / tile_width, (right - tile) / tile_width)
+                    self.draw_wall_plane(image, face, seam, 1, lit_face, bounds, texture_u=texture_u,
+                                         opacity=opacity)
+                    self.draw_wall_plane(image, cap, 0, seam, lit_cap, bounds, texture_u=texture_u,
+                                         mask=mask, opacity=opacity)
+
     def draw_wall_outline(self, plane, bounds, color, *, mask=None):
         left, near, right, far = bounds
         width = plane[1][0] - plane[0][0]
@@ -1630,7 +1676,7 @@ class Renderer:
                 self.draw_wall_plane(None, plane, 0, 1, color, cropped, mask=mask)
 
     def draw_wall_plane(self, image, points, top, bottom, shade, bounds=(0, 0, 1, 1), *,
-                        alpha=(255, 255, 255, 255), mask=None, opacity=1.0):
+                        alpha=(255, 255, 255, 255), mask=None, opacity=1.0, texture_u=None):
         left, near, right, far = bounds
         a, b, c, d = points
         coords = (clip_wall_plane(points, bounds, mask) if mask is not None else
@@ -1646,6 +1692,8 @@ class Renderer:
             s, t = (u - left) / (right - left), (v - near) / (far - near)
             vertex_alpha = (1 - t) * ((1 - s) * alpha[0] + s * alpha[1]) + t * (s * alpha[2] + (1 - s) * alpha[3])
             color = p.SDL_Color(*shade, round(opacity * vertex_alpha))
+            if texture_u is not None:
+                u = texture_u[0] + s * (texture_u[1] - texture_u[0])
             vertices[i] = p.SDL_Vertex(p.SDL_FPoint(x, WINDOW_HEIGHT - y), color,
                                        p.SDL_FPoint(u, bottom + v * (top - bottom)))
         indices = [index for i in range(1, len(coords) - 1) for index in (0, i, i + 1)]
