@@ -25,7 +25,7 @@ from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEAR
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
 from locomotion import Locomotion, select_facing
 from play_hud import (INTERACTION_LABELS, PAUSE_MENU, POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
-                      truck_return_guidance)
+                      timed_shutter_label, truck_return_guidance)
 from player_visual import PlayerVisual, load_atlas
 from spatial_audio import AudioSettings, ZombieAudio, ZombieFootstep
 from town_map_art import MAP_ICON_ATLAS_SIZE, MAP_ICON_CLIPS
@@ -934,6 +934,8 @@ class Renderer:
         return west <= player.x <= east and south <= player.y <= north
 
     def _play_map_bounds(self):
+        if getattr(self.delivery, "one_way", False) is True:
+            return self.delivery.contract.layout.map_area
         return self._map_detail_area() if self._map_detail_available() and not self.map_full_view else None
 
     @staticmethod
@@ -943,7 +945,7 @@ class Renderer:
         return x <= mouse_x < x + width and y <= mouse_y < y + height
 
     def toggle_map_view(self):
-        if self._map_detail_available():
+        if getattr(self.delivery, "one_way", False) is not True and self._map_detail_available():
             self.map_full_view = not self.map_full_view
 
     def map_world_at(self, mouse_x, mouse_y):
@@ -1002,6 +1004,7 @@ class Renderer:
         bus_road_y = 1702 if world_bounds is not None else 1720
         layout = contract.layout
         shop_route = contract is SHOP_ROUND_TRIP
+        one_way = getattr(world, "one_way", False) is True
         road_labels = (
             ((720, 80), "남쪽 큰길", MAP_ROAD_INK),
             ((3140, 958) if show_east_detour else (3110, 1007), "상점길", MAP_ALLEY_INK),
@@ -1064,11 +1067,11 @@ class Renderer:
         pickup_x, pickup_y = map_point(*contract.pickup)
         if contract.truck_position is not None:
             picking_up = player is None or world.parcel == "waiting"
-            truck_color = MAP_PICKUP if picking_up else MAP_SAFE
+            truck_color = MAP_PICKUP if picking_up or one_way else MAP_SAFE
             self.draw_map_truck(pickup_x, pickup_y, truck_color)
             occupied.append((pickup_x - 11, pickup_y - 8, pickup_x + 11, pickup_y + 8))
-            caption((pickup_x, pickup_y), "수령 트럭" if picking_up else "복귀 트럭", truck_color,
-                    offset=(16, -11))
+            truck_label = "정차 트럭" if one_way else "수령 트럭" if picking_up else "복귀 트럭"
+            caption((pickup_x, pickup_y), truck_label, truck_color, offset=(16, -11))
             if active_contract and player is not None and contract is SHOP_ROUND_TRIP and world.returning:
                 cover = mark_device(*map_point(*SHOP_TRUCK_COVER_PATH[-1]), "L", active=True,
                                     color=MAP_DETOUR, avoid_player=True)
@@ -1093,6 +1096,15 @@ class Renderer:
             occupied.append((safe_x - 8, safe_y - 8, safe_x + 8, safe_y + 8))
             self.draw_safe_map_marker(safe_x, safe_y, MAP_SAFE, backing=MAP_LABEL)
             caption((safe_x, safe_y), "안전지점", MAP_SAFE, offset=(-96, -11))
+        if active_contract and player is not None and one_way:
+            color = MAP_CLOSED_GATE if world.shutter_status == "closed" else MAP_PICKUP
+            marker = mark_device(*map_point(*world.timed_shutter_position), "S", active=True, color=color,
+                                 avoid_player=True)
+            caption(marker, "큰길 셔터", MAP_PAPER_INK)
+            opened = world.pry_gate is None
+            marker = mark_device(*map_point(*world.pry_position), "G", active=opened, color=MAP_OPEN_GATE,
+                                 avoid_player=True)
+            caption(marker, "샛문 열림" if opened else "샛문 잠김", MAP_SAFE if opened else MAP_PAPER_INK)
         district_gate = layout is not None and layout.gate is not None
         if active_contract and (REAR_HOME_STOP in contract.stops or district_gate):
             gate_x, gate_y = map_point(*world.gate_position)
@@ -1295,6 +1307,7 @@ class Renderer:
 
     def draw_map(self, player):
         world = self.delivery
+        one_way = getattr(world, "one_way", False) is True
         display.clear(MAP_VIEW_BG)
         world_bounds = self._play_map_bounds()
         if world_bounds is None:
@@ -1313,7 +1326,9 @@ class Renderer:
                 p.SDL_RenderSetClipRect(p.renderer, None)
         rectangle(64, 650, 1152, 48, MAP_VIEW_PAPER)
         rectangle(64, 650, 1152, 48, MAP_VIEW_EDGE, filled=False)
-        if self._map_detail_available():
+        if one_way:
+            self.font.draw(82, 674, "대피소 배달 지도", MAP_PAPER_INK)
+        elif self._map_detail_available():
             detail_title = "동쪽 배달 구역" if world_bounds == SHOP_TERMINAL_MAP_AREA else "배달 구역 지도"
             self.font.draw(82, 674, detail_title if world_bounds else "마을 전체 지도", MAP_PAPER_INK)
             x, y, width, height = MAP_VIEW_BUTTON
@@ -1392,6 +1407,13 @@ class Renderer:
         self.font.draw(left, 348, "장치와 우회로", MAP_VIEW_TEXT)
 
         features = []
+        if getattr(world, "one_way", False) is True:
+            shutter_color = MAP_CLOSED_GATE if world.shutter_status == "closed" else MAP_PICKUP
+            features.append(("S", timed_shutter_label(world), world.shutter_status != "waiting", shutter_color))
+            opened = world.pry_gate is None
+            gate_label = "샛문 · 개방" if opened else "샛문 · 쇠지렛대 필요"
+            features.append(("G", gate_label, opened, MAP_OPEN_GATE))
+            features.append((None, "창고 우회로 · 통행 가능", True, MAP_OPEN_GATE))
         if world.shutter_wall is not None:
             state = "닫힘" if world.shutter_closed else "열림"
             features.append(("S", f"주차장 셔터 · {state}", world.shutter_closed, MAP_PICKUP))
@@ -1541,9 +1563,10 @@ class Renderer:
         low_obstacle = image is not None and texture in LOW_OBSTACLE_TEXTURES
         building = texture in BUILDING_TEXTURES
         shutter = textured and wall.texture == "parking-shutter"
-        long_shutter = shutter and wall.depth > wall.width
+        pry_gate = textured and wall is getattr(getattr(self, "delivery", None), "pry_gate", None)
+        long_shutter = (shutter or pry_gate) and wall.depth > wall.width
         # Tall barriers reuse the source texture's front and cap rows.
-        texture_height = 38 if shutter or texture == "fence" else height
+        texture_height = 38 if shutter or pry_gate or texture == "fence" else height
         seam = (image.h - round(texture_height / 2)) / image.h if image is not None else 0.5
         if oblique:
             front, side, roof = house_planes(wall, x, y, ground_scale=ground_scale)
@@ -1631,10 +1654,12 @@ class Renderer:
 
     def draw_perimeter_fence(self, wall, image, x, y, depth, outlines, beam_mask, *, glow_outline, opacity):
         width, height = wall.width, wall.height
+        delivery = getattr(self, "delivery", None)
+        west, south = delivery.contract.layout.map_area[:2] if getattr(delivery, "one_way", False) is True else (0, 0)
         self.draw_wall_plane(None, quad(x, y, width, depth + height), 0, 1, (0, 0, 0), opacity=opacity)
         if wall.depth > width:
-            boundary = wall.x + width if wall.x == 0 else wall.x
-            inner_x, outer_x = (x + width, x) if wall.x == 0 else (x, x + width)
+            boundary = wall.x + width if wall.x == west else wall.x
+            inner_x, outer_x = (x + width, x) if wall.x == west else (x, x + width)
             # Give the depth-aligned wall a visible face inside its projected footprint.
             top_x = outer_x + (inner_x - outer_x) / 4
             face = ((inner_x, y), (inner_x, y + depth),
@@ -1644,8 +1669,8 @@ class Renderer:
             axis, offset, length = 0, wall.y, wall.depth
             face_shade = (155, 131, 103)
         else:
-            boundary = wall.y + wall.depth if wall.y == 0 else wall.y
-            inner_y = y + depth if wall.y == 0 else y
+            boundary = wall.y + wall.depth if wall.y == south else wall.y
+            inner_y = y + depth if wall.y == south else y
             face = quad(x, inner_y, width, height)
             cap = quad(x, y + height, width, depth)
             axis, offset, length = 1, wall.x, width
@@ -1843,10 +1868,21 @@ class Renderer:
 
         self.draw_lit_upright(position, x, foot_y, bounds, draw)
 
-    def draw_weapon_pickup(self, position):
+    def draw_weapon_pickup(self, position, *, crowbar=False):
         x, y = self.project(*position)
 
         def draw(dimmed=False):
+            if crowbar:
+                colors = (PICKUP_OUTLINE, (160, 55, 45), (222, 91, 68), (144, 161, 166))
+                outline, handle, shine, iron = map(dim_color, colors) if dimmed else colors
+                rectangle(x - 11, y + 1, 23, 5, outline)
+                rectangle(x + 8, y + 5, 4, 5, outline)
+                rectangle(x + 3, y + 8, 6, 3, outline)
+                rectangle(x - 10, y + 2, 19, 3, handle)
+                rectangle(x - 8, y + 4, 15, 1, shine)
+                rectangle(x + 9, y + 2, 2, 7, iron)
+                rectangle(x + 4, y + 9, 5, 1, iron)
+                return
             colors = (PICKUP_OUTLINE, (127, 75, 42), (193, 128, 63), (221, 157, 81), (85, 57, 42))
             outline, wood, barrel, shine, grip = map(dim_color, colors) if dimmed else colors
             rectangle(x - 11, y + 2, 13, 3, outline)
@@ -1856,7 +1892,7 @@ class Renderer:
             rectangle(x + 1, y + 5, 9, 0, shine)
             rectangle(x - 10, y + 3, 3, 1, grip)
 
-        self.draw_lit_upright(position, x, y, (x - 11, y, 25, 8), draw)
+        self.draw_lit_upright(position, x, y, (x - 11, y, 25, 12 if crowbar else 8), draw)
 
     def draw_supply_cabinet(self, position, *, opened):
         x, y = self.project(*position)
@@ -2189,16 +2225,17 @@ class Renderer:
     def draw(self, player, walls, target, focused=True):
         self._draw_scene(player, walls, target, focused)
         bridge = self.delivery.bridge_puzzle if self.delivery is not None else None
+        one_way = getattr(self.delivery, "one_way", False) is True
         if self.bridge_note_open:
             self.play_hud.draw_bridge_note()
         elif bridge is not None and bridge.panel_open:
             self.play_hud.draw_bridge_panel(bridge)
         elif self.abandon_confirmation:
-            self.play_hud.draw_abandon_confirmation()
+            self.play_hud.draw_abandon_confirmation(one_way=one_way)
         elif self.pause_page is not None:
             volumes = tuple(getattr(self.audio_settings, field) for field in PAUSE_VOLUME_FIELDS)
             self.play_hud.draw_pause(self.pause_page, self.pause_index, volumes,
-                                     integer_scale=display.integer_scale_enabled())
+                                     integer_scale=display.integer_scale_enabled(), one_way=one_way)
 
     def handle_pause_key(self, key):
         if key == p.SDLK_ESCAPE:
@@ -2322,7 +2359,8 @@ class Renderer:
         stations = ()
         weapons = ()
         truck_reveal = 0.0
-        playable = delivery is not None and delivery.contract is PLAYABLE_CONTRACTS.get(delivery.contract.number)
+        one_way = getattr(delivery, "one_way", False) is True
+        playable = delivery is not None and (one_way or delivery.contract is PLAYABLE_CONTRACTS.get(delivery.contract.number))
         expanded_outlines = playable and delivery.contract is not SHELTER_ROUND_TRIP
         active_device_outline = INTERACTION_OUTLINE if expanded_outlines and delivery.district_gimmicks_active else None
         shop_return = delivery is not None and delivery.contract is SHOP_ROUND_TRIP and delivery.returning
@@ -2341,6 +2379,14 @@ class Renderer:
                 stations = tuple(stop.position for stop in delivery.remaining_stops)
             if delivery.cabinet_position is not None:
                 stations = (*stations, delivery.cabinet_position)
+            if one_way:
+                shutter = delivery.timed_shutter
+                signal = shutter.x - 20, shutter.y + shutter.depth / 2
+                stations = (*stations, signal)
+                if delivery.shutter_status != "closed":
+                    self.draw_shutter_entrance(shutter)
+                if delivery.pry_gate is not None:
+                    stations = (*stations, delivery.pry_position)
             if delivery.returning:
                 blocked = delivery.return_blocked
                 color = ORANGE if blocked else SAFE_GREEN
@@ -2397,10 +2443,17 @@ class Renderer:
                 self.draw_lit_prop((x, y), self.street_prop_images["empty-bottle"], lift=lift,
                                    highlight_bottle=playable and lift == 0)
             elif kind == "weapon":
-                self.draw_weapon_pickup(actor)
+                self.draw_weapon_pickup(actor, crowbar=one_way)
             elif kind == "station":
                 if actor == delivery.cabinet_position:
                     self.draw_supply_cabinet(actor, opened=delivery.cabinet_open)
+                elif one_way and actor == signal:
+                    status = delivery.shutter_status
+                    label = {"waiting": "큰길 셔터", "warning": "닫힘 예고", "blocked": "닫힘 대기", "closed": "큰길 차단"}
+                    self.draw_control_box(actor, label[status], TEAL if status == "waiting" else ORANGE, label_width=92)
+                elif one_way and actor == delivery.pry_position:
+                    self.draw_control_box(actor, "샛문", ORANGE,
+                                          outline=active_device_outline if delivery.has_crowbar else None)
                 elif actor == delivery.shutter_position:
                     self.draw_shutter_control(actor, closed=delivery.shutter_closed,
                                               outline=None if delivery.shutter_closed else active_device_outline)
@@ -2515,7 +2568,11 @@ class Renderer:
         elif world.can_read_bridge_note():
             label = "쪽지 읽기"
         elif world.nearby_weapon is not None:
-            key, label = "F", "방망이 줍기" if world.unarmed else "예비 방망이 챙기기"
+            key = "F"
+            if getattr(world, "one_way", False) is True:
+                label = "쇠지렛대 줍기"
+            else:
+                label = "방망이 줍기" if world.unarmed else "예비 방망이 챙기기"
         elif world.nearby_bottle is not None:
             key, label = "F", "빈 병 줍기"
         else:
@@ -2702,12 +2759,13 @@ def play_ending(renderer, art, world, audio, *, player_hit, target=None):
         audio.stop()
 
 
-def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False, integer_scale=False):
+def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False, integer_scale=False, one_way=False):
     renderer = None
     music = None
     zombie_audio = None
     cutscene_art = None
     delivery_run = not (smoke_test or practice)
+    one_way = delivery_run and one_way
     delivery_audio = DeliveryAudioState() if delivery_run else None
     try:
         p.SDL_SetHint(p.SDL_HINT_WINDOWS_DPI_AWARENESS, b"permonitorv2")
@@ -2732,9 +2790,15 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 if not play_opening(renderer, music, cutscene_art):
                     return
             zombie_audio = ZombieAudio(BASE_DIR / "assets/audio", settings=renderer.audio_settings)
-        world = DeliveryWorld() if delivery_run else CombatWorld()
-        if delivery_run:
+        if one_way:
+            from one_way import OneWayWorld
+
+            world = OneWayWorld()
+        elif delivery_run:
+            world = DeliveryWorld()
             world.select_playable_contract(CONTRACT_NUMBERS[0])
+        else:
+            world = CombatWorld()
         renderer.combat = world
         if delivery_run:
             if music is not None:
@@ -2744,12 +2808,15 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 audio_dir / "night-threat-layer.ogg", audio_dir / "night-chase-layer.ogg",
             ), settings=renderer.audio_settings)
             renderer.delivery = world
-            renderer.choosing_delivery = True
+            renderer.choosing_delivery = not one_way
             renderer.player_visual.display_scale = DELIVERY_CHARACTER_SCALE
             renderer.combat_visual.display_scale = DELIVERY_CHARACTER_SCALE
             renderer.player_visual.load_delivery_sprites()
             renderer.combat_visual.load_empty_hands()
             renderer.load_neighborhood()
+            if one_way:
+                renderer.follow(world.player)
+                music.start()
         player, walls = world.player, world.walls
         pressed = set()
         # Modal transitions clear gameplay inputs, but a held key must still be released.
@@ -2999,7 +3066,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     world.reset()
                 if music is not None:
                     music.reset()
-                renderer.choosing_delivery = delivery_run and reset_requested
+                renderer.choosing_delivery = delivery_run and reset_requested and not one_way
                 if delivery_run:
                     delivery_audio.reset()
                     renderer.reset_streetlights()
@@ -3177,6 +3244,16 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 if gate_sound is not None or metal_close_sound is not None or power_used:
                     renderer.reset_streetlights()
                     renderer.light = None
+                if one_way and active:
+                    for route_event, position in world.route_sound:
+                        if route_event == "shutter_warning":
+                            motor_sound = position
+                        elif route_event == "shutter_close":
+                            metal_close_sound = position
+                            renderer.light = None
+                        elif route_event == "pry_open":
+                            gate_sound = position
+                            renderer.light = None
             ending = delivery_run and was_playing and world.result in ("delivered", "defeated")
             truck_success = ending and world.result == "delivered" and world.contract.truck_position is not None
             audio_active = active and not reset_requested
@@ -3382,6 +3459,8 @@ if __name__ == "__main__":
     parser.add_argument("--smoke-test", action="store_true",
                         help="render three native SDL fixtures, save PNGs and exit")
     parser.add_argument("--windowed", action="store_true", help="start in a window")
+    parser.add_argument("--contracts", action="store_true", help="play the four original contracts")
     parser.add_argument("--integer-scale", action="store_true", help="use integer pixel scaling")
     args = parser.parse_args()
-    run(args.smoke_test, show_opening=not args.smoke_test, windowed=args.windowed, integer_scale=args.integer_scale)
+    run(args.smoke_test, show_opening=not args.smoke_test, windowed=args.windowed, integer_scale=args.integer_scale,
+        one_way=not args.contracts)

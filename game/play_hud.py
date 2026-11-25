@@ -6,10 +6,10 @@ import pico2d.pico2d as p
 
 if __package__:
     from .combat import MAX_STAMINA
-    from .delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
+    from .delivery import INTERACTION_RANGE, MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 else:
     from combat import MAX_STAMINA
-    from delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
+    from delivery import INTERACTION_RANGE, MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 
 
 TEXT = (244, 239, 225)
@@ -55,11 +55,22 @@ INTERACTION_LABELS = {
     "bridge_panel": ("관리실 열기 · 길게", "관리실 여는 중", TEAL),
     "bridge_motor_test": ("모터 시험 · 길게", "모터 시험 중", AMBER),
     "search_cabinet": ("보급함 수색 · 길게", "보급함 수색 중", TEAL),
+    "pry_gate": ("쇠지렛대로 샛문 열기 · 길게", "샛문 여는 중", AMBER),
     "board_truck": ("트럭 탑승 · 길게", "트럭 탑승 중", TEAL),
 }
 POWER_OPTION_LABELS = {"power_lights": "조명", "power_shutter": "셔터"}
 PAUSE_MENU = ("계속하기", "조작법", "소리", "계약 포기", "게임 종료", "화면 배율")
 SOUND_LABELS = ("전체", "음악", "효과음")
+
+
+def timed_shutter_label(world):
+    if world.shutter_status == "warning":
+        return f"큰길 셔터 · {math.ceil(world.shutter_seconds_remaining)}초 뒤 닫힘"
+    if world.shutter_status == "blocked":
+        return "큰길 셔터 · 통과 직후 닫힘"
+    if world.shutter_status == "closed":
+        return "큰길 셔터 · 닫힘"
+    return "큰길 셔터 · 열림"
 
 
 def truck_return_guidance(world):
@@ -156,8 +167,9 @@ class PlayHUD:
 
     def _vitals(self, world):
         x = y = MARGIN
+        one_way = getattr(world, "one_way", False) is True
         weapon_uses = getattr(world, "bat_uses_left", None)
-        extra_height = WEAPON_ROWS_HEIGHT if weapon_uses is not None else 0
+        extra_height = WEAPON_ROWS_HEIGHT if one_way or weapon_uses is not None else 0
         panel(x, y, VITALS_WIDTH, VITALS_HEIGHT + extra_height)
         self._text("체력", x + 12, y + 19, BODY)
         self._text(f"{world.player_health_percent}%", x + VITALS_WIDTH - 12, y + 19, BODY, align="right")
@@ -174,7 +186,12 @@ class PlayHUD:
         stamina = round(track_width * world.stamina / MAX_STAMINA)
         if stamina:
             fill(track_x, stamina_y - 2, stamina, 5, (*ENERGY, 255))
-        if weapon_uses is not None:
+        if one_way:
+            self._text("장착", x + 12, y + 90, SMALL)
+            self._text(world.weapon_name, x + VITALS_WIDTH - 12, y + 90, SMALL, TEAL, align="right")
+            if world.has_crowbar:
+                self._text("G 무기 교체", x + 12, y + 112, SMALL, TEAL)
+        elif weapon_uses is not None:
             rows = (("장착", weapon_uses, "맨손", AMBER),
                     ("예비", world.reserve_bat_uses_left, "비어 있음", TEXT))
             for row, (label, uses, empty_label, empty_color) in enumerate(rows):
@@ -228,14 +245,16 @@ class PlayHUD:
 
     def _truck_objective(self, world, x, y, stop_count):
         phase = world.mission_phase
+        one_way = getattr(world, "one_way", False) is True
         color = PAPER_MUTED
         cinematic = {"arriving": "트럭 도착 중", "parking": "트럭 정차 중", "disembarking": "트럭에서 내리는 중",
                      "boarding": "트럭 탑승 중", "departing": "트럭 출차 중"}
         if phase in cinematic:
             place = cinematic[phase]
-            guidance = "Enter 건너뛰기"
+            guidance = "도로 막힘 · Enter 건너뛰기" if one_way and phase != "arriving" else "Enter 건너뛰기"
         elif phase == "unloading":
-            place, guidance = "트럭에서 택배 수령", "문 앞에서 E 길게"
+            place = "트럭에서 택배 수령"
+            guidance = "도로 막힘 · 짐칸에서 E 길게" if one_way else "문 앞에서 E 길게"
         elif phase == "returning":
             place = "트럭으로 복귀"
             if world.contract is SHOP_ROUND_TRIP:
@@ -338,17 +357,18 @@ class PlayHUD:
                     p.SDL_DestroyTexture(texture)
             self._attack_label = None
 
-    def draw_abandon_confirmation(self):
+    def draw_abandon_confirmation(self, *, one_way=False):
         fill(0, 0, self.width, self.height, (0, 0, 0, 170))
         width, height = 440, 152
         x, y = (self.width - width) // 2, (self.height - height) // 2
         center = self.width // 2
         panel(x, y, width, height, (*AMBER, 220))
-        self._text("배달을 포기할까요?", center, y + 36, TITLE, align="center")
+        heading = "배달을 다시 시작할까요?" if one_way else "배달을 포기할까요?"
+        self._text(heading, center, y + 36, TITLE, align="center")
         self._text("현재 배달 진행이 초기화됩니다", center, y + 70, BODY, align="center")
         fill(x + 24, y + 95, width - 48, 1, SEPARATOR)
         self._keycap("Enter", x + 79, y + 108, 58)
-        self._text("포기", x + 145, y + 120, BODY, AMBER)
+        self._text("재시작" if one_way else "포기", x + 145, y + 120, BODY, AMBER)
         self._keycap("Esc", x + 234, y + 108, 42)
         self._text("계속하기", x + 284, y + 120, BODY)
 
@@ -361,9 +381,9 @@ class PlayHUD:
         receipt_rule(x + 28, y + 58, width - 56)
         return x, y
 
-    def draw_pause(self, page, index, volumes, *, integer_scale=False):
+    def draw_pause(self, page, index, volumes, *, integer_scale=False, one_way=False):
         if page == "controls":
-            self._draw_controls()
+            self._draw_controls(one_way=one_way)
         elif page == "audio":
             self._draw_audio(index, volumes)
         else:
@@ -371,6 +391,8 @@ class PlayHUD:
             x, y = self._pause_sheet("일시정지", width, height)
             scale_row = len(PAUSE_MENU) - 1
             for row, label in enumerate(PAUSE_MENU):
+                if one_way and label == "계약 포기":
+                    label = "배달 재시작"
                 top = y + 75 + row * 47
                 if row == index:
                     panel(x + 27, top, width - 54, 39, PAPER_EDGE,
@@ -384,7 +406,7 @@ class PlayHUD:
             action = "배율 전환" if index == scale_row else "확인"
             self._text(f"↑ ↓ 선택    Enter {action}    Esc 계속하기", x + 28, y + 389, SMALL, PAPER_MUTED)
 
-    def _draw_controls(self):
+    def _draw_controls(self, *, one_way=False):
         width, height = 746, 428
         x, y = self._pause_sheet("조작법", width, height)
         left, right = x + 28, x + 386
@@ -401,20 +423,24 @@ class PlayHUD:
 
         self._keycap("E", left, y + 207, 26)
         self._text("길게 눌러 수령·전달·문 조작", left + 38, y + 217, BODY, PAPER_INK)
-        self._text("짧게 눌러 쪽지 읽기", left + 38, y + 244, SMALL, PAPER_MUTED)
-        for offset, key in enumerate("123"):
-            self._keycap(key, left + 28 * offset, y + 289, 26)
-        self._text("회로 타일 회전", left + 98, y + 301, BODY, PAPER_INK)
+        if one_way:
+            self._text("쇠지렛대로 잠긴 샛문 열기", left + 38, y + 244, SMALL, PAPER_MUTED)
+        else:
+            self._text("짧게 눌러 쪽지 읽기", left + 38, y + 244, SMALL, PAPER_MUTED)
+            for offset, key in enumerate("123"):
+                self._keycap(key, left + 28 * offset, y + 289, 26)
+            self._text("회로 타일 회전", left + 98, y + 301, BODY, PAPER_INK)
         self._keycap("G", left, y + 329, 26)
-        self._text("예비 방망이 교체", left + 38, y + 341, BODY, PAPER_INK)
+        self._text("무기 교체" if one_way else "예비 방망이 교체", left + 38, y + 341, BODY, PAPER_INK)
 
         mouse = ((5, 5), (12, 0), (23, 0), (30, 5), (33, 13), (33, 29), (29, 36),
                  (23, 41), (12, 41), (5, 36), (2, 29), (2, 13), (5, 5))
         trace(right, y + 78, mouse, PAPER_MUTED)
         trace(right, y + 78, ((17, 1), (17, 17), (3, 17), (32, 17)), PAPER_MUTED)
         fill(right + 7, y + 85, 7, 7, (*STAMP, 210))
-        self._text("마우스 조준 · 좌클릭 배트", right + 49, y + 100, BODY, PAPER_INK)
-        for offset, (key, action) in enumerate((("F", "병·방망이 줍기"), ("Q", "병 던지기"))):
+        self._text("마우스 조준 · 좌클릭 공격" if one_way else "마우스 조준 · 좌클릭 배트",
+                   right + 49, y + 100, BODY, PAPER_INK)
+        for offset, (key, action) in enumerate((("F", "병·무기 줍기" if one_way else "병·방망이 줍기"), ("Q", "병 던지기"))):
             xx = right + offset * 174
             self._keycap(key, xx, y + 151, 26)
             self._text(action, xx + 38, y + 163, BODY, PAPER_INK)
@@ -425,7 +451,7 @@ class PlayHUD:
         self._keycap("Space", right, y + 270, 67)
         self._text("경유지 건너뛰기", right + 79, y + 282, SMALL, PAPER_INK)
         self._keycap("R", right, y + 309, 26)
-        self._text("계약 포기", right + 38, y + 321, BODY, PAPER_INK)
+        self._text("배달 재시작" if one_way else "계약 포기", right + 38, y + 321, BODY, PAPER_INK)
 
         receipt_rule(x + 28, y + 368, width - 56)
         self._keycap("Esc", left, y + 380, 42)
@@ -524,6 +550,7 @@ class PlayHUD:
 
     def draw_result(self, world):
         success = world.result == "delivered"
+        one_way = getattr(world, "one_way", False) is True
         extra_lines = []
         if len(world.contract.stops) > 1:
             for stop in world.contract.stops:
@@ -543,7 +570,9 @@ class PlayHUD:
         self._text("배송 확인서", left, y + 30, SMALL, PAPER_MUTED)
         self._text("배달 성공" if success else "배달 실패", left - 1, y + 63, RECEIPT_TITLE,
                    PAPER_INK if success else STAMP)
-        if getattr(world.contract, "truck_position", None) is not None:
+        if one_way:
+            stamp = "인계 완료"
+        elif getattr(world.contract, "truck_position", None) is not None:
             stamp = "출차 완료"
         else:
             stamp = "복귀 확인" if world.contract.return_point is not None else "배송 확인"
@@ -555,7 +584,8 @@ class PlayHUD:
         receipt_rule(left, y + 98, right - left)
 
         self._attack_label = f"{world.attack_count}회"
-        rows = (("계약" if len(world.contract.stops) > 1 else "배송지", world.contract.name),
+        destination = world.contract.stops[0].name if one_way else world.contract.name
+        rows = (("계약" if len(world.contract.stops) > 1 else "배송지", destination),
                 ("남은 체력", f"{world.player_health_percent}%"),
                 ("공격 횟수", self._attack_label),
                 ("교전 없이 배달", "성공" if success and world.combat_free else "미달성"))
@@ -568,13 +598,14 @@ class PlayHUD:
             self._text(label, center, y + 252 + index * 25, SMALL, color, align="center")
         if extra_lines:
             receipt_rule(left, y + 243 + extra_height, right - left)
-        self._text("Enter 같은 배송 재도전  ·  R 배달 선택  ·  Esc 종료", center, y + 268 + extra_height,
-                   SMALL, PAPER_INK, align="center")
+        controls = "Enter / R 재도전  ·  Esc 종료" if one_way else "Enter 같은 배송 재도전  ·  R 배달 선택  ·  Esc 종료"
+        self._text(controls, center, y + 268 + extra_height, SMALL, PAPER_INK, align="center")
 
     def draw(self, world, light, aim, *, focused, alarm, waypoint_direction=None):
         self._vitals(world)
         self._objective(world)
-        notice_offset = WEAPON_ROWS_HEIGHT if getattr(world, "bat_uses_left", None) is not None else 0
+        one_way = getattr(world, "one_way", False) is True
+        notice_offset = WEAPON_ROWS_HEIGHT if one_way or getattr(world, "bat_uses_left", None) is not None else 0
         if not focused:
             self._notice("포커스 없음 · 이동 입력 초기화", AMBER, offset=notice_offset)
             return
@@ -583,6 +614,15 @@ class PlayHUD:
         bridge = world.bridge_puzzle
         if alarm:
             self._notice("차량 경보", AMBER, offset=notice_offset)
+        elif one_way and world.shutter_status in ("warning", "blocked"):
+            self._notice(timed_shutter_label(world), AMBER, offset=notice_offset)
+        elif one_way and world.weapon_name != "쇠지렛대" and world.pry_gate is not None and math.dist(
+                (world.player.x, world.player.y), world.pry_position) <= INTERACTION_RANGE:
+            hint = "G · 쇠지렛대로 교체" if world.has_crowbar else "샛문을 열려면 쇠지렛대 필요"
+            self._notice(hint, AMBER, offset=notice_offset)
+        elif (one_way and world.shutter_status == "closed" and world.player.x < world.timed_shutter.x) and math.dist(
+                (world.player.x, world.player.y), world.timed_shutter_position) <= 190:
+            self._notice("큰길 차단 · 창고 우회로", AMBER, offset=notice_offset)
         elif bridge is not None and world.can_reach_bridge_panel() and not (bridge.has_key or bridge.bridge_down):
             self._notice("관리실 잠김 · 경비초소에 열쇠", AMBER, offset=notice_offset)
         elif world.warehouse_power_available and any(
