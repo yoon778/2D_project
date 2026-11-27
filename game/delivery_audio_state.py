@@ -30,15 +30,16 @@ class EnemyAcoustics:
         return gain * (.65 if self.occluded else 1.0) * _FOOTSTEP_PRIORITY[self.kind]
 
 
-def select_footstep_sources(enemies):
+def select_footstep_sources(enemies, *, prefer_heavy=False):
     candidates = [None, None]
-    gains = [0.0, 0.0]
+    priorities = [(False, 0.0), (False, 0.0)]
     for enemy in enemies:
         side = int(enemy.pan >= 0.0)
         gain = enemy.footstep_priority
-        if gain > gains[side]:
+        priority = (prefer_heavy and enemy.kind == "heavy", gain)
+        if gain > 0.0 and priority > priorities[side]:
             candidates[side] = enemy
-            gains[side] = gain
+            priorities[side] = priority
     return tuple(enemy for enemy in candidates if enemy is not None)
 
 

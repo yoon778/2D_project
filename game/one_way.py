@@ -7,13 +7,13 @@ if __package__:
     from .core import wall_blocks
     from .delivery import DeliveryWorld, INTERACTION_RANGE
     from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                 TIMED_SHUTTER, WARNING_START)
+                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WARNING_START)
 else:
     from combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from core import wall_blocks
     from delivery import DeliveryWorld, INTERACTION_RANGE
     from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                TIMED_SHUTTER, WARNING_START)
+                                SHELTER_LISTEN_POINT, TIMED_SHUTTER, WARNING_START)
 
 
 SHUTTER_WARNING_SECONDS = 8.0
@@ -28,6 +28,7 @@ class OneWayWorld(DeliveryWorld):
     one_way = True
     contract = ONE_WAY_CONTRACT
     pry_position = PRY_POSITION
+    shelter_listen_point = SHELTER_LISTEN_POINT
 
     @property
     def available_contracts(self):

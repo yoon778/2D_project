@@ -1,10 +1,11 @@
 import math
 import unittest
 
-from game.combat import ATTACK_RANGE, Zombie
+from game.combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, Zombie
 from game.core import WALK_SPEED, wall_blocks
 from game.one_way import CROWBAR_REACH, SHUTTER_WARNING_SECONDS, OneWayWorld
 from game.one_way_layout import DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, WARNING_START
+from game.zombie_navigation import can_walk_direct
 
 
 class OneWayTests(unittest.TestCase):
@@ -134,6 +135,34 @@ class OneWayTests(unittest.TestCase):
         world.update(0.01)
         self.assertEqual((chaser.state, chaser.target), ("chase", WARNING_START))
         self.assertEqual((listener.state, listener.target), ("investigate", sound))
+
+    def test_shelter_cover_hides_player_from_patrol_and_allows_luring_it_away(self):
+        world = self.world
+        self.receive_parcel()
+        listen = world.shelter_listen_point
+        self.move_to(listen)
+        heavy = next(zombie for zombie in world.zombies if zombie.appearance == HEAVY_ZOMBIE_APPEARANCE)
+        crossed_to_left = False
+        for _ in range(75):
+            world.update(.1)
+            self.assertEqual(heavy.state, "patrol")
+            self.assertFalse(world._player_line_clear(heavy))
+            crossed_to_left |= heavy.x < listen[0]
+        self.assertTrue(crossed_to_left)
+
+        for flank in (4200, 4360):
+            path = (listen, (flank, listen[1]), (flank, 1856), (4325, 1856), world.destination)
+            self.assertTrue(all(can_walk_direct(a, b, world.walls) for a, b in zip(path, path[1:])))
+
+        lure = (4035, listen[1])
+        self.assertTrue(world.pick_up_bottle())
+        self.assertTrue(world.throw_bottle(lure))
+        world.update(.3)
+        self.assertEqual(world.bottle_impact, lure)
+        self.assertEqual((heavy.state, heavy.target), ("investigate", lure))
+        prev_x = heavy.x
+        world.update(1)
+        self.assertLess(heavy.x, prev_x)
 
     def test_crowbar_clearance_interaction_and_pickup_reset(self):
         world = self.world

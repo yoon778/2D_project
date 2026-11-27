@@ -153,6 +153,7 @@ NOISE_PULSE_DURATION = 0.24
 VEHICLE_ALARM_DURATION = 1.2
 AUDIO_PAN_NEAR_RADIUS = 72.0
 REAR_ALLEY_LISTEN_RADIUS = 65.0
+SHELTER_LISTEN_RADIUS = 220.0
 PULSE_RING = tuple((math.cos(i * math.tau / 24), math.sin(i * math.tau / 24)) for i in range(25))
 ZOMBIE_MARKS = {"chase": ("!", ORANGE), "investigate": ("?", TEAL), "search": ("?", TEAL)}
 PAUSE_VOLUME_FIELDS = ("master", "music", "effects")
@@ -2596,6 +2597,9 @@ class Renderer:
                 label = "방망이 줍기" if world.unarmed else "예비 방망이 챙기기"
         elif world.nearby_bottle is not None:
             key, label = "F", "빈 병 줍기"
+        elif (getattr(world, "one_way", False) is True and world.parcel == "carrying"
+              and math.dist((world.player.x, world.player.y), world.shelter_listen_point) <= INTERACTION_RANGE):
+            key, label = ("Ctrl / Q", "잠행 / 병으로 유인") if world.has_bottle else ("Ctrl", "발소리 지나가면 잠행")
         else:
             return
         head_y = foot_y + self.player_visual.metadata["display_height"] * self.player_visual.display_scale
@@ -3346,9 +3350,12 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 preserve_map_cue = (renderer.map_open or renderer.bridge_note_open) and focused and not lost_focus
                 footsteps = None
                 if delivery_run:
+                    room = interior_room(world) if one_way else None
+                    near_shelter = (room is not None
+                                    and math.dist(listener, (sum(room.door_bounds) / 2, room.y)) <= SHELTER_LISTEN_RADIUS)
                     footsteps = tuple(
                         ZombieFootstep(enemy.source_id, enemy.distance, enemy.stride, enemy.pan, enemy.occluded, enemy.kind)
-                        for enemy in select_footstep_sources(enemy_audio)
+                        for enemy in select_footstep_sources(enemy_audio, prefer_heavy=near_shelter)
                     )
                 zombie_audio.update(dt, distance=distance if hearing_active else None, active=audio_active,
                                     stride=nearest.stride if nearest is not None else 0.0,

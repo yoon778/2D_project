@@ -58,3 +58,17 @@ class DeliveryAudioLogicTests(unittest.TestCase):
         switched_side = enemy(2, distance=76, stride=.6, pan=.25, kind="patrol", occluded=True)
         self.assertEqual(select_footstep_sources([idle_left, switched_side]), (switched_side,))
         self.assertEqual((switched_side.source_id, switched_side.stride), (left.source_id, .6))
+
+    def test_shelter_steps_prefer_audible_heavy_movement_on_the_same_side(self):
+        nearby = enemy(1, distance=20, stride=1, pan=-.5)
+        opposite = enemy(2, distance=50, stride=1, pan=.5)
+        heavy = enemy(3, distance=160, stride=.8, pan=-.8, occluded=True, kind="heavy")
+        idle_heavy = enemy(3, distance=160, pan=-.8, occluded=True, kind="heavy")
+        far_heavy = enemy(3, distance=520, stride=.8, pan=-.8, kind="heavy")
+
+        self.assertEqual(select_footstep_sources((nearby, opposite, heavy)), (nearby, opposite))
+        self.assertEqual(select_footstep_sources((nearby, opposite, heavy), prefer_heavy=True),
+                         (heavy, opposite))
+        for inaudible in (idle_heavy, far_heavy):
+            self.assertEqual(select_footstep_sources((nearby, opposite, inaudible), prefer_heavy=True),
+                             (nearby, opposite))
