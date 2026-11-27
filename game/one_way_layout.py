@@ -13,6 +13,11 @@ TIMED_SHUTTER = NeighborhoodWall(3770, 1802, 16, 96, "parking-shutter", height=6
 PRY_GATE = NeighborhoodWall(3770, 1906, 16, 80, "iron-gate", height=54)
 PRY_POSITION = (3745, 1945)
 HEAVY_PATROL = ((4436, 1842), (4208, 1842))
+# Warehouse rounds before the motor, exposed main-road rounds afterward.
+FORK_PATROLS = (
+    (((3860, 2075), (3930, 2075)), ((3840, 1853), (3920, 1860))),
+    (((4100, 2085), (4130, 2095)), ((4050, 1855), (4110, 1855))),
+)
 
 _TRUCK = (2290, 917)
 _PICKUP = (2290, 951)
@@ -48,6 +53,8 @@ _WALLS = (
     *_BOUNDARY,
     *_DIVIDER,
     NeighborhoodWall(2080, 903, 112, 44, "abandoned-car", height=36),
+    NeighborhoodWall(3665, 1990, 40, 48, "dumpster", height=38),
+    NeighborhoodWall(4090, 2036, 32, 20, "dumpster", height=34),
     NeighborhoodWall(4280, 1780, 96, 39, "parked-car", height=36),
     *_SHELTER.perimeter(),
     NeighborhoodWall(4279, 1968, 24, 37, "interior-shelf", height=38),
@@ -55,8 +62,7 @@ _WALLS = (
 
 ONE_WAY_CONTRACT = DeliveryContract(
     "막힌 도로", "멈춘 트럭에서 택배를 꺼내 대피소 보급실로 전달", "보통",
-    _DELIVERY.position, ((2660, 1050), (2865, 1520), (3200, 1706), (3700, 2030),
-                         (3870, 1850), (3990, 2075), (4165, 1815)),
+    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), (3630, 1995), (4165, 1815)),
     (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, truck_position=_TRUCK, number=1,
     weapon_pickup=(3690, 1918),
     layout=DeliveryLayout(
@@ -65,7 +71,7 @@ ONE_WAY_CONTRACT = DeliveryContract(
                      (3640, 2075, "창고 우회로"), (4315, 1940, "대피소")),
         detour_routes=(DETOUR_ROUTE[len(_APPROACH) - 1:],),
         streetlights=((2345, 978), (2610, 1308), (2910, 1710), (3396, 1748),
-                      (3688, 1735), (3788, 1850), (3786, 2075), (4160, 1855), (4396, 1870)),
+                      (3688, 1735), (3788, 1850), (3955, 1821), (4160, 1855), (4396, 1870)),
         bottle_pickups=((2350, 955), (3380, 1715), (3685, 1868), (4140, 1874)),
         world_size=SHOP_TOWN_SIZE, map_area=_AREA, interior=_SHELTER,
     ),

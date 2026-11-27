@@ -122,6 +122,7 @@ MAP_PLAYER_RADIUS = 14
 PUZZLE_DOT = (255, 211, 72)
 PUZZLE_MARKER_DISTANCE = 210.0
 REPAIR_FORK_HINT_DISTANCE = 105.0
+SHUTTER_BEACON_RANGE = 260.0
 # This bend wraps around the parked truck's east end, clear of the house to its south.
 SHOP_TRUCK_COVER_PATH = ((2413, 951), (2383, 951), (2383, 875))
 SHOP_TRUCK_COVER_HINT_DISTANCE = 130.0
@@ -1409,11 +1410,12 @@ class Renderer:
         features = []
         if getattr(world, "one_way", False) is True:
             shutter_color = MAP_CLOSED_GATE if world.shutter_status == "closed" else MAP_PICKUP
-            features.append(("S", timed_shutter_label(world), world.shutter_status != "waiting", shutter_color))
+            main_label = "큰길 · 짧지만 노출" if world.shutter_status == "waiting" else timed_shutter_label(world)
+            features.append(("S", main_label, world.shutter_status != "waiting", shutter_color))
             opened = world.pry_gate is None
-            gate_label = "샛문 · 개방" if opened else "샛문 · 쇠지렛대 필요"
+            gate_label = "샛문 · 짧은 지름길" if opened else "샛문 · 쇠지렛대 / 개방 소음"
             features.append(("G", gate_label, opened, MAP_OPEN_GATE))
-            features.append((None, "창고 우회로 · 통행 가능", True, MAP_OPEN_GATE))
+            features.append((None, "창고 우회 · 길지만 엄폐", True, MAP_OPEN_GATE))
         if world.shutter_wall is not None:
             state = "닫힘" if world.shutter_closed else "열림"
             features.append(("S", f"주차장 셔터 · {state}", world.shutter_closed, MAP_PICKUP))
@@ -1982,6 +1984,24 @@ class Renderer:
     def draw_shutter_control(self, position, *, closed, outline=None):
         self.draw_control_box(position, "닫힘" if closed else "셔터", TEAL if closed else ORANGE, outline=outline)
 
+    def draw_one_way_shutter_signal(self, position, world, origin, walls):
+        status = world.shutter_status
+        label = {"waiting": "큰길 · 노출", "warning": "큰길 · 닫힘 예고",
+                 "blocked": "큰길 · 닫힘 대기", "closed": "큰길 차단"}[status]
+        warning = status in ("warning", "blocked")
+        blink_time = world.elapsed_play_time if status == "blocked" else world.shutter_seconds_remaining
+        beacon_on = (warning and math.ceil(blink_time * 4) % 2 == 0
+                     and math.dist(position, origin) <= SHUTTER_BEACON_RANGE
+                     and not any(wall_blocks(origin, position, wall) for wall in walls))
+        beacon = (255, 100, 57) if beacon_on else (73, 42, 34)
+        color = TEAL if status == "waiting" else ORANGE
+        self.draw_control_box(position, label, color, label_width=134, indicator=beacon if warning else None)
+        if beacon_on:
+            # The bulb emits light even when the player's flashlight points elsewhere.
+            x, y = self.project(*position)
+            rectangle(x - 4, y + 21, 8, 8, (155, 54, 32))
+            rectangle(x - 2, y + 23, 4, 4, beacon)
+
     def draw_world_puzzle_marker(self, position, origin, walls, gate):
         if math.dist(position, origin) > PUZZLE_MARKER_DISTANCE:
             return
@@ -2037,7 +2057,7 @@ class Renderer:
         rectangle(x - 102, y - 22, 92, 23, (16, 24, 28))
         self.font.draw(x - 97, y - 11, "Q 병 유인", TEAL)
 
-    def draw_control_box(self, position, label, light_color, *, label_width=72, outline=None):
+    def draw_control_box(self, position, label, light_color, *, label_width=72, outline=None, indicator=None):
         x, y = self.project(*position)
 
         def draw(*, dimmed=False):
@@ -2045,7 +2065,7 @@ class Renderer:
                 (x - 3, y, 6, 17, (77, 76, 69)),
                 (x - 8, y + 17, 16, 15, (62, 77, 76)),
                 (x - 5, y + 20, 10, 9, (107, 117, 104)),
-                (x - 2, y + 23, 4, 4, light_color),
+                (x - 2, y + 23, 4, 4, light_color if indicator is None else indicator),
             ):
                 rectangle(left, bottom, width, height, dim_color(color) if dimmed else color)
             if outline is not None:
@@ -2382,7 +2402,8 @@ class Renderer:
             if one_way:
                 shutter = delivery.timed_shutter
                 signal = shutter.x - 20, shutter.y + shutter.depth / 2
-                stations = (*stations, signal)
+                warehouse_entrance = delivery.contract.layout.detour_routes[0][1]
+                stations = (*stations, signal, warehouse_entrance)
                 if delivery.shutter_status != "closed":
                     self.draw_shutter_entrance(shutter)
                 if delivery.pry_gate is not None:
@@ -2448,11 +2469,11 @@ class Renderer:
                 if actor == delivery.cabinet_position:
                     self.draw_supply_cabinet(actor, opened=delivery.cabinet_open)
                 elif one_way and actor == signal:
-                    status = delivery.shutter_status
-                    label = {"waiting": "큰길 셔터", "warning": "닫힘 예고", "blocked": "닫힘 대기", "closed": "큰길 차단"}
-                    self.draw_control_box(actor, label[status], TEAL if status == "waiting" else ORANGE, label_width=92)
+                    self.draw_one_way_shutter_signal(actor, delivery, origin, walls)
+                elif one_way and actor == warehouse_entrance:
+                    self.draw_control_box(actor, "창고 우회 · 엄폐", TEAL, label_width=134)
                 elif one_way and actor == delivery.pry_position:
-                    self.draw_control_box(actor, "샛문", ORANGE,
+                    self.draw_control_box(actor, "샛문 · 개방 소음", ORANGE, label_width=134,
                                           outline=active_device_outline if delivery.has_crowbar else None)
                 elif actor == delivery.shutter_position:
                     self.draw_shutter_control(actor, closed=delivery.shutter_closed,

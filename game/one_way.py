@@ -6,12 +6,14 @@ if __package__:
     from .combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from .core import wall_blocks
     from .delivery import DeliveryWorld, INTERACTION_RANGE
-    from .one_way_layout import HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION, TIMED_SHUTTER, WARNING_START
+    from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
+                                 TIMED_SHUTTER, WARNING_START)
 else:
     from combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from core import wall_blocks
     from delivery import DeliveryWorld, INTERACTION_RANGE
-    from one_way_layout import HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION, TIMED_SHUTTER, WARNING_START
+    from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
+                                TIMED_SHUTTER, WARNING_START)
 
 
 SHUTTER_WARNING_SECONDS = 8.0
@@ -54,6 +56,13 @@ class OneWayWorld(DeliveryWorld):
         self.shutter_status = "waiting"
         self.shutter_seconds_remaining = 0.0
         self.route_sound = ()
+        self._fork_patrols = []
+        for initial_route, road_route in FORK_PATROLS:
+            (x, y), (next_x, next_y) = initial_route
+            zombie = Zombie(x, y, aim_angle=math.atan2(next_y - y, next_x - x),
+                            state="patrol", patrol_points=initial_route, appearance="maintenance")
+            self.zombies.append(zombie)
+            self._fork_patrols.append((zombie, road_route))
         if HEAVY_PATROL:
             (x, y), (next_x, next_y) = HEAVY_PATROL[:2]
             self.zombies.append(Zombie(x, y, aim_angle=math.atan2(next_y - y, next_x - x),
@@ -136,6 +145,7 @@ class OneWayWorld(DeliveryWorld):
                 self.shutter_status = "warning"
                 self.shutter_seconds_remaining = SHUTTER_WARNING_SECONDS
                 self.route_sound += (("shutter_warning", self.timed_shutter_position),)
+                self._redirect_fork_patrols()
             return
         self.shutter_seconds_remaining = max(0.0, self.shutter_seconds_remaining - dt)
         if self.shutter_seconds_remaining > 1e-9:
@@ -148,3 +158,14 @@ class OneWayWorld(DeliveryWorld):
         self._clear_zombie_routes()
         self._emit_noise(SHUTTER_CLOSE_NOISE, self.timed_shutter_position)
         self.route_sound += (("shutter_close", self.timed_shutter_position),)
+
+    def _redirect_fork_patrols(self):
+        for zombie, road_route in self._fork_patrols:
+            if not zombie.alive:
+                continue
+            zombie.patrol_points = road_route
+            zombie.patrol_index = 0
+            zombie.patrol_route = None
+            if zombie.state in ("patrol", "idle") and zombie.heard_at is None:
+                # Draw the patrol onto the road without gathering it in the closing doorway.
+                zombie.heard_at = road_route[0]

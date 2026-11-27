@@ -4,7 +4,7 @@ import unittest
 from game.combat import ATTACK_RANGE, Zombie
 from game.core import WALK_SPEED, wall_blocks
 from game.one_way import CROWBAR_REACH, SHUTTER_WARNING_SECONDS, OneWayWorld
-from game.one_way_layout import DETOUR_ROUTE, MAIN_ROUTE, PRY_ROUTE, WARNING_START
+from game.one_way_layout import DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, WARNING_START
 
 
 class OneWayTests(unittest.TestCase):
@@ -89,6 +89,51 @@ class OneWayTests(unittest.TestCase):
         self.assertEqual(world.shutter_status, "waiting")
         self.assertNotIn(world.timed_shutter, world.walls)
         self.assertEqual(world.parcel, "waiting")
+
+    def test_warning_redirects_patrols_to_main_road_once(self):
+        world = self.world
+        self.receive_parcel()
+        patrols = {zombie.patrol_points: zombie for zombie in world.zombies if zombie.patrol_points}
+        self.move_to(WARNING_START)
+        world.update(0.01)
+        self.assertEqual(world.route_sound, (("shutter_warning", world.timed_shutter_position),))
+        for initial, road in FORK_PATROLS:
+            zombie = patrols[initial]
+            self.assertEqual(zombie.patrol_points, road)
+            self.assertEqual((zombie.state, zombie.target), ("investigate", road[0]))
+            self.assertLessEqual(math.dist((zombie.x, zombie.y), initial[0]), WALK_SPEED * 0.01 + 1e-7)
+
+        self.move_to(world.pickup)
+        world.update(SHUTTER_WARNING_SECONDS - 1)
+        self.assertEqual(world.shutter_status, "warning")
+        self.assertFalse(world.route_sound)
+        for initial, road in FORK_PATROLS:
+            zombie = patrols[initial]
+            nearest = min(math.dist((zombie.x, zombie.y), point) for point in road)
+            self.assertLessEqual(nearest, math.dist(*road) / 2 + 1e-7)
+            self.assertIn(zombie.state, ("search", "patrol"))
+
+        world.reset()
+        self.assertEqual(world.shutter_status, "waiting")
+        routes = {zombie.patrol_points for zombie in world.zombies}
+        for initial, road in FORK_PATROLS:
+            self.assertIn(initial, routes)
+            self.assertNotIn(road, routes)
+
+    def test_warning_preserves_active_chase_and_other_sound(self):
+        world = self.world
+        self.receive_parcel()
+        patrols = {zombie.patrol_points: zombie for zombie in world.zombies if zombie.patrol_points}
+        chaser, listener = (patrols[initial] for initial, _ in FORK_PATROLS)
+        chaser.x, chaser.y = WARNING_START[0] - 60, WARNING_START[1]
+        chaser.state = "chase"
+        chaser.target = WARNING_START
+        sound = (listener.x + 20, listener.y)
+        listener.heard_at = sound
+        self.move_to(WARNING_START)
+        world.update(0.01)
+        self.assertEqual((chaser.state, chaser.target), ("chase", WARNING_START))
+        self.assertEqual((listener.state, listener.target), ("investigate", sound))
 
     def test_crowbar_clearance_interaction_and_pickup_reset(self):
         world = self.world
