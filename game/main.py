@@ -2078,6 +2078,31 @@ class Renderer:
             rectangle(x + 13, y + 20, label_width, 23, (16, 24, 28))
             self.font.draw(x + 19, y + 31, label, light_color)
 
+    def draw_warehouse_generator(self, position, running):
+        x, y = self.project(*position)
+        indicator = TEAL if running else (101, 74, 59)
+
+        def draw(*, dimmed=False):
+            parts = (
+                (-16, 0, 6, 5, (48, 40, 34)),
+                (10, 0, 6, 5, (48, 40, 34)),
+                (-18, 4, 36, 22, (57, 53, 47)),
+                (-16, 19, 32, 9, (148, 108, 60)),
+                (-14, 7, 20, 10, (102, 76, 50)),
+                (8, 8, 7, 9, (37, 46, 45)),
+                (10, 11, 3, 3, indicator),
+                *((-12 + col * 4, 9, 2, 6, (58, 48, 38)) for col in range(4)),
+            )
+            for left, bottom, width, height, color in parts:
+                rectangle(x + left, y + bottom, width, height, dim_color(color) if dimmed else color)
+
+        self.draw_lit_upright(position, x, y, (x - 18, y, 37, 29), draw)
+        if self.light.contains(position):
+            label = "발전기 가동 · 발소리 감소" if running else "발전기 대기"
+            color = TEAL if running else ORANGE
+            rectangle(x + 22, y + 13, 158 if running else 96, 23, (16, 24, 28))
+            self.font.draw(x + 28, y + 24, label, color)
+
     def draw_bridge_terrain(self, puzzle):
         x, y, width, depth = puzzle.channel_rect
         sx, sy = self.project(x, y)
@@ -2404,7 +2429,7 @@ class Renderer:
                 shutter = delivery.timed_shutter
                 signal = shutter.x - 20, shutter.y + shutter.depth / 2
                 warehouse_entrance = delivery.contract.layout.detour_routes[0][1]
-                stations = (*stations, signal, warehouse_entrance)
+                stations = (*stations, signal, warehouse_entrance, delivery.generator_position)
                 if delivery.shutter_status != "closed":
                     self.draw_shutter_entrance(shutter)
                 if delivery.pry_gate is not None:
@@ -2473,6 +2498,8 @@ class Renderer:
                     self.draw_one_way_shutter_signal(actor, delivery, origin, walls)
                 elif one_way and actor == warehouse_entrance:
                     self.draw_control_box(actor, "창고 우회 · 엄폐", TEAL, label_width=134)
+                elif one_way and actor == delivery.generator_position:
+                    self.draw_warehouse_generator(actor, delivery.generator_running)
                 elif one_way and actor == delivery.pry_position:
                     self.draw_control_box(actor, "샛문 · 개방 소음", ORANGE, label_width=134,
                                           outline=active_device_outline if delivery.has_crowbar else None)
@@ -3364,6 +3391,12 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                                     pan=nearest.pan if hearing_active and nearest is not None else 0.0,
                                     footstep_sources=footsteps,
                                     heavy_groan=nearest is not None and nearest.kind == "heavy")
+                if one_way and audio_active:
+                    if hearing_active and world.generator_running:
+                        generator_distance, generator_pan = sound_position(listener, world.generator_position)
+                        zombie_audio.update_warehouse_generator(generator_distance, pan=generator_pan)
+                    else:
+                        zombie_audio.update_warehouse_generator()
                 if truck_cue is not None:
                     x, y, width, depth = world.truck_footprint
                     sound_distance, sound_pan = sound_position(listener, (x + width / 2, y + depth / 2))

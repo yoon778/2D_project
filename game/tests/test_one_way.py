@@ -2,8 +2,9 @@ import math
 import unittest
 
 from game.combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, Zombie
-from game.core import WALK_SPEED, wall_blocks
-from game.one_way import CROWBAR_REACH, SHUTTER_WARNING_SECONDS, OneWayWorld
+from game.core import WALK_SPEED, Wall, wall_blocks
+from game.one_way import (CROWBAR_REACH, GENERATOR_MASK_RADIUS, GENERATOR_OFF_SECONDS, GENERATOR_RUNNING_SECONDS,
+                          SHUTTER_WARNING_SECONDS, OneWayWorld)
 from game.one_way_layout import DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, WARNING_START
 from game.zombie_navigation import can_walk_direct
 
@@ -163,6 +164,73 @@ class OneWayTests(unittest.TestCase):
         prev_x = heavy.x
         world.update(1)
         self.assertLess(heavy.x, prev_x)
+
+    def test_generator_only_runs_while_carrying_and_advances_with_simulation(self):
+        world = self.world
+        world.elapsed_play_time = GENERATOR_OFF_SECONDS
+        self.assertFalse(world.generator_running)
+        world.reset()
+        self.receive_parcel()
+        world.zombies.clear()
+        world.update(GENERATOR_OFF_SECONDS - .001)
+        self.assertFalse(world.generator_running)
+        world.update(.001)
+        self.assertTrue(world.generator_running)
+        world.update(0)
+        world.update(float("nan"))
+        self.assertTrue(world.generator_running)
+        world.update(GENERATOR_RUNNING_SECONDS - .001)
+        self.assertTrue(world.generator_running)
+        world.update(.001)
+        self.assertFalse(world.generator_running)
+        world.update(GENERATOR_OFF_SECONDS)
+        self.assertTrue(world.generator_running)
+        world.reset()
+        self.assertFalse(world.generator_running)
+
+    def test_generator_masks_only_local_footsteps_and_never_sight(self):
+        for phase, offset, wall, expected in (
+            (0, -60, True, "investigate"),
+            (GENERATOR_OFF_SECONDS, -60, True, "idle"),
+            (GENERATOR_OFF_SECONDS + GENERATOR_RUNNING_SECONDS, -60, True, "investigate"),
+            (GENERATOR_OFF_SECONDS, GENERATOR_MASK_RADIUS + 1, True, "investigate"),
+            (GENERATOR_OFF_SECONDS, -60, False, "chase"),
+        ):
+            with self.subTest(phase=phase, offset=offset, wall=wall):
+                world = self.world
+                world.reset()
+                self.receive_parcel()
+                gx, y = world.generator_position
+                x = gx + offset
+                self.move_to((x, y))
+                world.player.aim_angle = 0
+                listener = Zombie(x + 36, y + 64, aim_angle=-math.pi / 2)
+                world.zombies = [listener]
+                world.walls = [Wall(x - 100, y + 24, 220, 8)] if wall else []
+                world.elapsed_play_time = phase
+                world.update(.42, 1, 0)
+                self.assertEqual(listener.state, expected)
+
+    def test_generator_does_not_dampen_attack_or_bottle_noise(self):
+        world = self.world
+        self.receive_parcel()
+        x, y = world.generator_position
+        self.move_to((x, y))
+        world.player.aim_angle = 0
+        world.walls = [Wall(x - 100, y + 24, 220, 8)]
+        listener = Zombie(x + 40, y + 220)
+        world.zombies = [listener]
+        world.elapsed_play_time = GENERATOR_OFF_SECONDS
+        self.assertTrue(world.start_attack())
+        self.assertEqual(listener.heard_at, (x, y))
+        world.update(1)
+        world.zombies = [Zombie(x + 40, y + 220)]
+        world.bottle_pickups = [(x, y)]
+        self.assertTrue(world.pick_up_bottle())
+        self.assertTrue(world.throw_bottle((x + 40, y)))
+        world.update(.31)
+        self.assertEqual(world.zombie.state, "investigate")
+        self.assertEqual(world.zombie.target, (x + 40, y))
 
     def test_crowbar_clearance_interaction_and_pickup_reset(self):
         world = self.world

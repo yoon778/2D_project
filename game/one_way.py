@@ -7,13 +7,13 @@ if __package__:
     from .core import wall_blocks
     from .delivery import DeliveryWorld, INTERACTION_RANGE
     from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WARNING_START)
+                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION, WARNING_START)
 else:
     from combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from core import wall_blocks
     from delivery import DeliveryWorld, INTERACTION_RANGE
     from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                SHELTER_LISTEN_POINT, TIMED_SHUTTER, WARNING_START)
+                                SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION, WARNING_START)
 
 
 SHUTTER_WARNING_SECONDS = 8.0
@@ -22,6 +22,10 @@ CROWBAR_REACH = 54.0
 CROWBAR_SWING_NOISE = 270.0
 SHUTTER_CLOSE_NOISE = 190.0
 PRY_GATE_NOISE = 230.0
+GENERATOR_OFF_SECONDS = 6.0
+GENERATOR_RUNNING_SECONDS = 4.0
+GENERATOR_MASK_RADIUS = 170.0
+GENERATOR_FOOTSTEP_FACTOR = 0.35
 
 
 class OneWayWorld(DeliveryWorld):
@@ -29,6 +33,7 @@ class OneWayWorld(DeliveryWorld):
     contract = ONE_WAY_CONTRACT
     pry_position = PRY_POSITION
     shelter_listen_point = SHELTER_LISTEN_POINT
+    generator_position = WAREHOUSE_GENERATOR_POSITION
 
     @property
     def available_contracts(self):
@@ -73,6 +78,19 @@ class OneWayWorld(DeliveryWorld):
     @property
     def weapon_name(self):
         return "쇠지렛대" if self.crowbar_equipped else "나무 배트"
+
+    @property
+    def generator_running(self):
+        cycle = GENERATOR_OFF_SECONDS + GENERATOR_RUNNING_SECONDS
+        # Simulation ticks accumulate floating-point error at the switch points.
+        phase = (self.elapsed_play_time + 1e-9) % cycle
+        return self.result == "playing" and self.parcel == "carrying" and phase >= GENERATOR_OFF_SECONDS
+
+    def _footstep_noise_radius(self, radius):
+        if (self.generator_running
+                and math.dist((self.player.x, self.player.y), self.generator_position) <= GENERATOR_MASK_RADIUS):
+            return radius * GENERATOR_FOOTSTEP_FACTOR
+        return radius
 
     @property
     def armed_attack_reach(self):

@@ -14,6 +14,7 @@ PRY_GATE = NeighborhoodWall(3770, 1906, 16, 80, "iron-gate", height=54)
 PRY_POSITION = (3745, 1945)
 SHELTER_LISTEN_POINT = (4245, 1791)
 HEAVY_PATROL = ((4470, 1858), (4160, 1858))
+WAREHOUSE_GENERATOR_POSITION = (3970, 2052)
 # Warehouse rounds before the motor, exposed main-road rounds afterward.
 FORK_PATROLS = (
     (((3860, 2075), (3930, 2075)), ((3840, 1853), (3920, 1860))),
@@ -63,13 +64,14 @@ _WALLS = (
 
 ONE_WAY_CONTRACT = DeliveryContract(
     "막힌 도로", "멈춘 트럭에서 택배를 꺼내 대피소 보급실로 전달", "보통",
-    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), (3630, 1995), (4120, 2118)),
+    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), (3630, 1995), (4066, 2132)),
     (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, truck_position=_TRUCK, number=1,
     weapon_pickup=(3690, 1918),
     layout=DeliveryLayout(
         "neighborhood/shop-ground.png", SHOP_TOWN_ROADS, _WALLS,
         road_labels=((2410, 920, "막힌 도로"), (3580, 1720, "큰길"),
-                     (3640, 2075, "창고 우회로"), (4315, 1940, "대피소"),
+                     (3640, 2075, "창고 우회로"), (*WAREHOUSE_GENERATOR_POSITION, "창고 발전기"),
+                     (4315, 1940, "대피소"),
                      (*SHELTER_LISTEN_POINT, "차량 뒤 엄폐")),
         detour_routes=(DETOUR_ROUTE[len(_APPROACH) - 1:],),
         streetlights=((2345, 978), (2610, 1308), (2910, 1710), (3396, 1748),

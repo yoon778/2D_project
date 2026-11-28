@@ -63,7 +63,7 @@ def runtime_files():
                                                      "vehicle_alarm.wav", "player_walk.wav", "player_run.wav",
                                                      "player_sneak.wav", "player_hit.wav", "cutscene-delivered.wav",
                                                      "parcel_pickup.wav", "parcel_drop.wav", "bottle_pickup.wav",
-                                                     "map_rustle.wav"))
+                                                     "map_rustle.wav", "warehouse_generator.wav"))
 
     player_path, player = metadata_assets("player/r1b-courier-atlas-20261104.json")
     files.add(player_path)

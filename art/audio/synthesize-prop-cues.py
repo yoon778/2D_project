@@ -1,4 +1,4 @@
-"""Synthesize the bottle pickup and roll-up shutter closing cues."""
+"""Synthesize prop audio and the warehouse generator loop."""
 from array import array
 from math import exp, sin, tau
 from pathlib import Path
@@ -66,11 +66,21 @@ def shutter_close():
         yield (roll + .9 * rattle + closing) * ramp((duration - time) / .045)
 
 
+def warehouse_generator():
+    # Integral cycles over one second keep the motor tone continuous at the loop seam.
+    harmonics = ((48, .32), (96, .19), (144, .13), (192, .06), (315, .08), (511, .035))
+    for frame in range(RATE):
+        phase = tau * frame / RATE
+        throb = .73 + .18 * sin(6 * phase) + .09 * sin(12 * phase)
+        yield throb * sum(gain * sin(pitch * phase) for pitch, gain in harmonics)
+
+
 def main():
     assets = Path(__file__).resolve().parents[2] / 'game/assets/audio'
     destination = Path(sys.argv[1]) if len(sys.argv) > 1 else assets
     for name, render, peak in (('bottle_pickup', bottle_pickup, 16000),
-                               ('shutter_close', shutter_close, 18750)):
+                               ('shutter_close', shutter_close, 18750),
+                               ('warehouse_generator', warehouse_generator, 21700)):
         signal = list(render())
         gain = peak / max(map(abs, signal))
         samples = array('h', (round(gain * sample) for sample in signal))

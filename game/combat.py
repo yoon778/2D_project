@@ -505,9 +505,12 @@ class CombatWorld:
             self._footstep_distance = distance
         if stepped:
             radius = _SPRINT_NOISE_RANGE if sprinting else _WALK_NOISE_RANGE
-            self._emit_noise(_SNEAK_NOISE_RANGE if sneak else radius)
+            self._emit_noise(self._footstep_noise_radius(_SNEAK_NOISE_RANGE if sneak else radius))
             if sprinting:
                 self.sprint_step = (self.player.x, self.player.y)
+
+    def _footstep_noise_radius(self, radius):
+        return radius
 
     def _move_player_and_update_stamina(self, dt, axis_x, axis_y, walk_scale, wants_sprint, sneak):
         sprinting = wants_sprint and not self._sprint_exhausted and self.attack is None

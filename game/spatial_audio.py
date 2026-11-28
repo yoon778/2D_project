@@ -40,6 +40,8 @@ _BOTTLE_THROW_SOUND = "bottle_throw"
 _GATE_SOUND = "gate_open"
 _SHUTTER_SOUND = "shutter_close"
 _BRIDGE_MOTOR_SOUND = "bridge_motor"
+_WAREHOUSE_GENERATOR_SOUND = "warehouse_generator"
+_WAREHOUSE_GENERATOR_RANGE = 280.0
 _BUS_BROADCAST_SOUND = "bus_broadcast"
 _TRUCK_CUES = {
     "arriving": "truck_arrive",
@@ -71,6 +73,7 @@ _EFFECT_VOLUME = {
     _GATE_SOUND: 72,
     _SHUTTER_SOUND: 72,
     _BRIDGE_MOTOR_SOUND: 86,
+    _WAREHOUSE_GENERATOR_SOUND: 103,
     _BUS_BROADCAST_SOUND: 92,
     "truck_arrive": 78,
     "truck_stop": 78,
@@ -549,6 +552,25 @@ class ZombieAudio:
     def play_bridge_motor(self, distance, *, pan=0.0):
         self._play_effect(_BRIDGE_MOTOR_SOUND, distance, pan=pan)
 
+    def update_warehouse_generator(self, distance=None, *, pan=0.0):
+        kind = _WAREHOUSE_GENERATOR_SOUND
+        sound = self._sounds.get(kind)
+        if sound is None:
+            return
+        gain = (1.0 - distance / _WAREHOUSE_GENERATOR_RANGE
+                if distance is not None and 0 <= distance < _WAREHOUSE_GENERATOR_RANGE else 0.0)
+        volume = self._settings.effect_volume(round(_EFFECT_VOLUME[kind] * gain))
+        if volume == 0:
+            self._stop_channel(kind)
+            return
+        channel = self._channels.get(kind)
+        if self._playing(channel, sound):
+            p.Mix_Volume(channel, volume)
+            self._set_channel_pan(channel, pan)
+        else:
+            self._channels.pop(kind, None)
+            self._start_channel(kind, sound, pan, volume=volume, loops=-1)
+
     def play_bus_broadcast(self, distance, *, pan=0.0):
         self._play_effect(_BUS_BROADCAST_SOUND, distance, pan=pan)
 
@@ -618,18 +640,22 @@ class ZombieAudio:
         p.Mix_VolumeChunk(sound, self._settings.effect_volume(volume))
         self._start_channel(kind, sound, pan)
 
-    def _start_channel(self, kind, sound, pan, *, volume=_MIX_MAX_VOLUME):
-        channel = p.Mix_PlayChannelTimed(-1, sound, 0, -1)
+    @staticmethod
+    def _set_channel_pan(channel, pan):
+        pan = max(-1.0, min(1.0, pan)) if math.isfinite(pan) else 0.0
+        far = round(255 - (255 - _PAN_FAR_GAIN) * abs(pan))
+        left, right = (far, 255) if pan > 0 else (255, far)
+        # Centered effects also clear any panning on a reused mixer channel.
+        p.Mix_SetPanning(channel, left, right)
+
+    def _start_channel(self, kind, sound, pan, *, volume=_MIX_MAX_VOLUME, loops=0):
+        channel = p.Mix_PlayChannelTimed(-1, sound, loops, -1)
         if channel >= 0:
             for prior, owned in tuple(self._channels.items()):
                 if owned == channel:
                     del self._channels[prior]
             p.Mix_Volume(channel, volume)
-            pan = max(-1.0, min(1.0, pan)) if math.isfinite(pan) else 0.0
-            far = round(255 - (255 - _PAN_FAR_GAIN) * abs(pan))
-            left, right = (far, 255) if pan > 0 else (255, far)
-            # Centered effects also clear any panning on a reused mixer channel.
-            p.Mix_SetPanning(channel, left, right)
+            self._set_channel_pan(channel, pan)
             self._channels[kind] = channel
         return channel
 
