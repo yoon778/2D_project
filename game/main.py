@@ -25,9 +25,8 @@ from delivery import (BUS_STOP, DELIVERY_CONTRACTS, FRONT_HOME_STOP, INTERACTION
 from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEARING_DISTANCE, select_footstep_sources
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
 from locomotion import Locomotion, select_facing
-from one_way_layout import WAREHOUSE_BUS_STOP, WAREHOUSE_METAL_PATH
-from play_hud import (GENERATOR_LAMP_COLORS, GENERATOR_STATUS_LABELS, INTERACTION_LABELS, PAUSE_MENU,
-                      POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
+from one_way_layout import WAREHOUSE_BUS_STOP, WAREHOUSE_FOREGROUND_WORKSHOP, WAREHOUSE_FORK_SIGNAL, WAREHOUSE_METAL_PATH
+from play_hud import (INTERACTION_LABELS, PAUSE_MENU, POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
                       timed_shutter_label, truck_return_guidance)
 from player_visual import PlayerVisual, load_atlas
 from spatial_audio import AudioSettings, ZombieAudio, ZombieFootstep
@@ -126,6 +125,8 @@ PUZZLE_DOT = (255, 211, 72)
 PUZZLE_MARKER_DISTANCE = 210.0
 REPAIR_FORK_HINT_DISTANCE = 105.0
 WAREHOUSE_FORK_HINT_DISTANCE = 125.0
+WAREHOUSE_DIRT_MARK = (108, 209, 230)
+WAREHOUSE_LAMP_OFF = (76, 70, 61)
 SHUTTER_BEACON_RANGE = 260.0
 # This bend wraps around the parked truck's east end, clear of the house to its south.
 SHOP_TRUCK_COVER_PATH = ((2413, 951), (2383, 951), (2383, 875))
@@ -537,6 +538,12 @@ def cross(x, y, color, size=5):
     p.draw_line(x, y - size, x, y + size, *color)
 
 
+def warehouse_fork_in_view(origin, walls):
+    fork = WAREHOUSE_METAL_PATH[0]
+    return (math.dist(origin, fork) <= WAREHOUSE_FORK_HINT_DISTANCE
+            and not any(wall_blocks(origin, fork, wall) for wall in walls))
+
+
 def puzzle_markers(world):
     """Return available devices for both the map and world. Gates own their line-of-sight blocker."""
     if not world.district_gimmicks_active:
@@ -820,10 +827,12 @@ class Renderer:
 
     def update_building_fades(self, player, walls, dt):
         ground_scale = self.ground_scale()
-        warehouse_dirt = (getattr(self.delivery, "one_way", False) is True
-                          and self.delivery.footstep_surface((player.x, player.y)) == "dirt")
+        origin = (player.x, player.y)
+        one_way = getattr(self.delivery, "one_way", False) is True
+        warehouse_dirt = one_way and self.delivery.footstep_surface(origin) == "dirt"
+        warehouse_fork = one_way and self.delivery.result == "playing" and warehouse_fork_in_view(origin, walls)
         room = interior_room(self.delivery)
-        inside = room is not None and room.contains((player.x, player.y))
+        inside = room is not None and room.contains(origin)
         if room is not None:
             if inside:
                 self._roof_opacity = max(0.0, self._roof_opacity - dt / BUILDING_FADE_OUT)
@@ -834,8 +843,10 @@ class Renderer:
             opacity = self.building_opacity(wall)
             front_wall = (inside and isinstance(wall, NeighborhoodWall) and wall.texture == "interior-wall"
                           and wall.y == room.y and wall.width > wall.depth)
-            if front_wall or building_covers_player(wall, player, self.camera, ground_scale=ground_scale,
-                                                    warehouse_dirt=warehouse_dirt):
+            fork_workshop = (warehouse_fork and (wall.x, wall.y) == WAREHOUSE_FOREGROUND_WORKSHOP
+                             and player.y >= wall.y + wall.depth)
+            if front_wall or fork_workshop or building_covers_player(
+                    wall, player, self.camera, ground_scale=ground_scale, warehouse_dirt=warehouse_dirt):
                 remaining = opacity - dt / BUILDING_FADE_OUT
                 self._building_fades[key] = 0.0 if remaining <= 1e-12 else remaining
             elif opacity < 1.0:
@@ -2043,7 +2054,7 @@ class Renderer:
     def draw_shutter_control(self, position, *, closed, outline=None):
         self.draw_control_box(position, "닫힘" if closed else "셔터", TEAL if closed else ORANGE, outline=outline)
 
-    def draw_one_way_shutter_signal(self, position, world, origin, walls):
+    def draw_one_way_shutter_signal(self, position, world, origin, walls, *, show_label=True):
         status = world.shutter_status
         label = {"waiting": "큰길 · 노출", "warning": "큰길 · 닫힘 예고",
                  "blocked": "큰길 · 닫힘 대기", "closed": "큰길 차단"}[status]
@@ -2054,7 +2065,8 @@ class Renderer:
                      and not any(wall_blocks(origin, position, wall) for wall in walls))
         beacon = (255, 100, 57) if beacon_on else (73, 42, 34)
         color = TEAL if status == "waiting" else ORANGE
-        self.draw_control_box(position, label, color, label_width=134, indicator=beacon if warning else None)
+        self.draw_control_box(position, label if show_label else None, color, label_width=134,
+                              indicator=beacon if warning else None)
         if beacon_on:
             # The bulb emits light even when the player's flashlight points elsewhere.
             x, y = self.project(*position)
@@ -2132,13 +2144,13 @@ class Renderer:
 
         bounds = (x - 8, y, 17, 33)
         self.draw_lit_upright(position, x, y, bounds, draw)
-        if self.light.contains(position):
+        if label is not None and self.light.contains(position):
             rectangle(x + 13, y + 20, label_width, 23, (16, 24, 28))
             self.font.draw(x + 19, y + 31, label, light_color)
 
     def draw_warehouse_generator(self, position, signal):
         x, y = self.project(*position)
-        indicator = GENERATOR_LAMP_COLORS[signal]
+        indicator = {"warning_on": ORANGE, "running": SAFE_GREEN}.get(signal, WAREHOUSE_LAMP_OFF)
 
         def draw(*, dimmed=False):
             parts = (
@@ -2155,9 +2167,40 @@ class Renderer:
                 rectangle(x + left, y + bottom, width, height, dim_color(color) if dimmed else color)
 
         self.draw_lit_upright(position, x, y, (x - 18, y, 37, 29), draw)
-        if self.light.contains(position):
-            rectangle(x + 22, y + 13, 158, 23, (16, 24, 28))
-            self.font.draw(x + 28, y + 24, GENERATOR_STATUS_LABELS[signal], WHITE)
+
+    def draw_warehouse_guides(self, origin, walls, near_fork):
+        # Stamp the directions onto their own lanes, before drawing actors and walls.
+        marks = [((3745, 2075), (182, 202, 199), False)]
+        if near_fork:
+            marks.extend((((3918, 2075), ORANGE, False), ((3950, 2075), ORANGE, False),
+                          ((3885, 2120), WAREHOUSE_DIRT_MARK, True), ((3885, 2149), WAREHOUSE_DIRT_MARK, True)))
+        for position, color, north in marks:
+            if (math.dist(origin, position) > WAREHOUSE_FORK_HINT_DISTANCE
+                    or any(wall_blocks(origin, position, wall) for wall in walls)):
+                continue
+            if north:
+                offsets = ((-11, -13), (0, -3), (11, -13), (11, -4), (0, 10), (-11, -4))
+                indices = (0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4)
+            else:
+                offsets = ((-13, -4), (1, -4), (1, -10), (16, 0), (1, 10), (1, 4), (-13, 4))
+                indices = (0, 1, 5, 0, 5, 6, 2, 3, 4)
+            points = [self.project(position[0] + dx, position[1] + dy) for dx, dy in offsets]
+            rgba = p.SDL_Color(*color, 255)
+            vertices = (p.SDL_Vertex * len(points))(*(
+                p.SDL_Vertex(p.SDL_FPoint(x, WINDOW_HEIGHT - 1 - y), rgba, p.SDL_FPoint(0, 0)) for x, y in points
+            ))
+            triangles = (ctypes.c_int * len(indices))(*indices)
+            if p.SDL_RenderGeometry(p.renderer, None, vertices, len(vertices), triangles, len(indices)) != 0:
+                raise RuntimeError(f"Warehouse guide geometry failed: {p.SDL_GetError()!r}")
+
+    def draw_warehouse_fork_signal(self, position, signal):
+        x, y = self.project(*position)
+        rectangle(x - 5, y, 10, 3, (70, 75, 71))
+        rectangle(x - 2, y + 3, 4, 6, (85, 91, 80))
+        rectangle(x - 7, y + 8, 14, 22, (39, 45, 42))
+        rectangle(x - 6, y + 9, 12, 20, (101, 111, 96), filled=False)
+        rectangle(x - 4, y + 20, 8, 6, ORANGE if signal == "warning_on" else WAREHOUSE_LAMP_OFF)
+        rectangle(x - 4, y + 10, 8, 6, SAFE_GREEN if signal == "running" else WAREHOUSE_LAMP_OFF)
 
     def draw_bridge_terrain(self, puzzle):
         x, y, width, depth = puzzle.channel_rect
@@ -2390,6 +2433,7 @@ class Renderer:
     def _draw_world(self, player, walls, aim, defeat_elapsed, defeat_attacker):
         display.clear()
         delivery = self.delivery
+        one_way = getattr(delivery, "one_way", False) is True
         phase = delivery.mission_phase if delivery is not None else None
         truck = delivery.truck_footprint if delivery is not None else None
         truck_step = courier_step(delivery) if truck is not None else None
@@ -2398,6 +2442,7 @@ class Renderer:
         action_pickup = (truck is not None and phase == "unloading" and delivery.interaction_action == "pickup")
         pickup_index = pickup_frame(delivery.interaction_progress) if action_pickup else None
         origin = (player.x, player.y)
+        near_warehouse_fork = (one_way and delivery.result == "playing" and warehouse_fork_in_view(origin, walls))
         room = interior_room(delivery)
         room_closed = room is not None and not room.contains(origin)
         world_size = self.combat.world_size if self.combat is not None else (WORLD_WIDTH, WORLD_HEIGHT)
@@ -2435,6 +2480,8 @@ class Renderer:
         if not truck_lights_only and not courier_in_truck:
             self.draw_ground_light(beam, beam_outline, BEAM_GROUND_EDGE, BEAM_GROUND_FALLOFF, feathered=True)
         self.draw_streetlight_pools(lamps, lamp_outlines)
+        if one_way and delivery.result == "playing":
+            self.draw_warehouse_guides(origin, walls, near_warehouse_fork)
         bridge = delivery.bridge_puzzle if delivery is not None else None
         defeated = delivery is not None and delivery.result == "defeated"
         if bridge is not None:
@@ -2461,7 +2508,6 @@ class Renderer:
         stations = ()
         weapons = ()
         truck_reveal = 0.0
-        one_way = getattr(delivery, "one_way", False) is True
         playable = delivery is not None and (one_way or delivery.contract is PLAYABLE_CONTRACTS.get(delivery.contract.number))
         expanded_outlines = playable and delivery.contract is not SHELTER_ROUND_TRIP
         active_device_outline = INTERACTION_OUTLINE if expanded_outlines and delivery.district_gimmicks_active else None
@@ -2484,8 +2530,9 @@ class Renderer:
             if one_way:
                 shutter = delivery.timed_shutter
                 signal = shutter.x - 20, shutter.y + shutter.depth / 2
-                warehouse_entrance = delivery.contract.layout.detour_routes[0][1]
-                stations = (*stations, signal, warehouse_entrance, delivery.generator_position)
+                stations = (*stations, signal, delivery.generator_position)
+                if near_warehouse_fork and not any(wall_blocks(origin, WAREHOUSE_FORK_SIGNAL, wall) for wall in walls):
+                    stations = (*stations, WAREHOUSE_FORK_SIGNAL)
                 if delivery.shutter_status != "closed":
                     self.draw_shutter_entrance(shutter)
                 if delivery.pry_gate is not None:
@@ -2551,13 +2598,13 @@ class Renderer:
                 if actor == delivery.cabinet_position:
                     self.draw_supply_cabinet(actor, opened=delivery.cabinet_open)
                 elif one_way and actor == signal:
-                    self.draw_one_way_shutter_signal(actor, delivery, origin, walls)
-                elif one_way and actor == warehouse_entrance:
-                    self.draw_control_box(actor, "창고 우회 · 엄폐", TEAL, label_width=134)
+                    self.draw_one_way_shutter_signal(actor, delivery, origin, walls, show_label=not near_warehouse_fork)
+                elif one_way and actor == WAREHOUSE_FORK_SIGNAL:
+                    self.draw_warehouse_fork_signal(actor, delivery.generator_signal)
                 elif one_way and actor == delivery.generator_position:
                     self.draw_warehouse_generator(actor, delivery.generator_signal)
                 elif one_way and actor == delivery.pry_position:
-                    self.draw_control_box(actor, "샛문 · 개방 소음", ORANGE, label_width=134,
+                    self.draw_control_box(actor, None if near_warehouse_fork else "샛문 · 개방 소음", ORANGE, label_width=134,
                                           outline=active_device_outline if delivery.has_crowbar else None)
                 elif actor == delivery.shutter_position:
                     self.draw_shutter_control(actor, closed=delivery.shutter_closed,
@@ -2730,11 +2777,6 @@ class Renderer:
                         if math.dist(origin, fork) <= REPAIR_FORK_HINT_DISTANCE and not any(
                                 wall_blocks(origin, fork, wall) for wall in delivery.walls):
                             self.play_hud.draw_repair_fork(*self.project(*fork))
-                    if getattr(delivery, "one_way", False) is True:
-                        fork = WAREHOUSE_METAL_PATH[0]
-                        if math.dist(origin, fork) <= WAREHOUSE_FORK_HINT_DISTANCE and not any(
-                                wall_blocks(origin, fork, wall) for wall in delivery.walls):
-                            self.play_hud.draw_warehouse_fork(*self.project(*fork), delivery.generator_signal)
                     self.draw_nearby_action(*foot)
             else:
                 self.draw_delivery_result()

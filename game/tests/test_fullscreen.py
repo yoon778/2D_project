@@ -16,8 +16,8 @@ from contract_selection import contract_card_at
 from core import Wall
 from flashlight import Flashlight
 from one_way import OneWayWorld
-from one_way_layout import WAREHOUSE_BUS_STOP, WAREHOUSE_METAL_PATH
-from play_hud import AMBER, SAFE_GREEN, TEAL
+from one_way_layout import WAREHOUSE_BUS_STOP
+from play_hud import SAFE_GREEN
 
 
 SHELTER_CARD_POINT = (230, 363)
@@ -202,35 +202,53 @@ class FullscreenTests(unittest.TestCase):
         world = OneWayWorld()
         world.skip_route_sequence()
         self.assertTrue(world.interact())
+        # Moving sprites may legitimately cover the paint at a sample point.
+        world.zombies.clear()
         renderer = main.Renderer()
         self.addCleanup(renderer.close)
         renderer.combat = renderer.delivery = world
         renderer.load_neighborhood()
 
-        def capture(position, elapsed):
+        def capture(position, elapsed, aim=None):
             world.player.x, world.player.y = position
             world.elapsed_play_time = elapsed
             renderer.follow(world.player)
-            x, y = renderer.project(*WAREHOUSE_METAL_PATH[0])
-            left, top = round(x - 105), round(main.WINDOW_HEIGHT - 1 - y) + 28
-            regions = [p.SDL_Rect(left + dx, top + dy, 1, 1) for dx, dy in ((16, 14), (16, 40), (16, 64))]
-            aim = (position[0] - 150, position[1])
+            renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_OUT)
+            aim = (position[0] - 150, position[1]) if aim is None else aim
+            regions = []
+            for ground, height in (((3918, 2075), 0), ((3950, 2075), 0),
+                                   ((3885, 2120), 0), ((3885, 2149), 0),
+                                   ((3903, 2062), 23), ((3903, 2062), 13)):
+                x, y = renderer.project(*ground)
+                regions.append(p.SDL_Rect(round(x), main.WINDOW_HEIGHT - 1 - round(y + height), 1, 1))
             return [((sample >> 16) & 255, (sample >> 8) & 255, sample & 255) for (sample,) in
                     self.render_pixels(lambda: renderer.draw(world.player, world.walls, aim), *regions)]
 
-        entry = (3800, 2075)
-        idle = capture(entry, 4.79)
-        self.assertEqual(idle[:2], [AMBER, TEAL])
-        self.assertEqual(capture(entry, 4.8), [AMBER, TEAL, AMBER])
+        entry = (3850, 2075)
+        amber, blue, off = (255, 182, 78), (108, 209, 230), (76, 70, 61)
+        markings = [amber, amber, blue, blue]
+        idle = [*markings, off, off]
+        first_metal, _, first_dirt, _, warning, ready = capture((3800, 2075), 4.8)
+        self.assertEqual((first_metal, first_dirt, warning, ready), (amber, blue, amber, off))
+        workshop = next(wall for wall in world.walls if (wall.x, wall.y) == (3825, 1930))
+        self.assertEqual(renderer.building_opacity(workshop), 0.0)
+        self.assertTrue(main.wall_blocks((3850, 2075), (3850, 1910), workshop))
+        self.assertEqual(capture(entry, 4.79), idle)
+        self.assertEqual(capture(entry, 4.8), [*markings, amber, off])
         self.assertEqual(capture(entry, 5), idle)
-        self.assertEqual(capture(entry, 6), [AMBER, TEAL, SAFE_GREEN])
+        self.assertEqual(capture(entry, 6), [*markings, off, SAFE_GREEN])
         self.assertEqual(capture(entry, 10), idle)
+        with (patch.object(renderer.play_hud, "_text", wraps=renderer.play_hud._text) as hud_text,
+              patch.object(renderer.font, "draw", wraps=renderer.font.draw) as world_text):
+            capture(entry, 4.8, aim=world.generator_position)
+            capture((3740, 2075), 4.8, aim=(3690, 2075))
+        for label in [call.args[0] for call in hud_text.call_args_list] + [
+                call.args[2] for call in world_text.call_args_list]:
+            self.assertFalse(any(word in label for word in ("철판", "흙길", "발전기", "가동", "창고 우회 · 엄폐")), label)
         for hidden in ((3930, 2182), (3755, 2075)):
             with self.subTest(hidden=hidden):
-                metal, dirt, lamp = capture(hidden, 4.8)
-                self.assertNotEqual(metal, AMBER)
-                self.assertNotEqual(dirt, TEAL)
-                self.assertNotEqual(lamp, AMBER)
+                for sample, color in zip(capture(hidden, 4.8), [*markings, amber, off]):
+                    self.assertNotEqual(sample, color)
 
     def render_pixels(self, draw, *regions):
         samples = []
