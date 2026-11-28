@@ -61,6 +61,7 @@ def runtime_files():
                                                      "truck_arrive.wav", "truck_stop.wav", "truck_cab.wav",
                                                      "truck_cargo.wav", "truck_depart.wav",
                                                      "vehicle_alarm.wav", "player_walk.wav", "player_run.wav",
+                                                     "player_step_metal.wav", "player_step_dirt.wav",
                                                      "player_sneak.wav", "player_hit.wav", "cutscene-delivered.wav",
                                                      "parcel_pickup.wav", "parcel_drop.wav", "bottle_pickup.wav",
                                                      "map_rustle.wav", "warehouse_generator.wav"))

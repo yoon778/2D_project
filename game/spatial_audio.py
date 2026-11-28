@@ -67,6 +67,7 @@ _PARCEL_DROP_SOUND = "parcel_drop"
 _BOTTLE_PICKUP_SOUND = "bottle_pickup"
 _MAP_SOUND = "map_rustle"
 _PLAYER_STEP_SPACING = {"player_walk": 32.0, "player_run": 48.0, "player_sneak": 32.0}
+_PLAYER_SURFACE_STEPS = {"metal": ("player_step_metal", 1.45), "dirt": ("player_step_dirt", .60)}
 _EFFECT_VOLUME = {
     _BOTTLE_SOUND: 82,
     _BOTTLE_THROW_SOUND: 48,
@@ -91,6 +92,8 @@ _EFFECT_VOLUME = {
     "player_walk": 34,
     "player_run": 50,
     "player_sneak": 16,
+    "player_step_metal": 49,
+    "player_step_dirt": 20,
     _PLAYER_HIT_SOUND: 78,
     _DELIVERY_CUE_SOUND: 74,
     _PARCEL_PICKUP_SOUND: 40,
@@ -601,7 +604,7 @@ class ZombieAudio:
         kind = _HEAVY_ZOMBIE_HIT_SOUND if heavy and _HEAVY_ZOMBIE_HIT_SOUND in self._sounds else _ZOMBIE_HIT_SOUND
         self._play_effect(kind, 0.0, pan=pan)
 
-    def update_player_steps(self, distance, *, sprinting, sneaking):
+    def update_player_steps(self, distance, *, sprinting, sneaking, surface="normal"):
         if not math.isfinite(distance) or distance <= 0:
             return
         kind = "player_sneak" if sneaking else "player_run" if sprinting else "player_walk"
@@ -610,7 +613,11 @@ class ZombieAudio:
         completed = math.floor(self._player_step_phase + 1e-12)
         if completed:
             self._player_step_phase = max(0.0, self._player_step_phase - completed)
-            self._play_effect(kind, 0.0)
+            surface_kind, gain = _PLAYER_SURFACE_STEPS.get(surface, (kind, 1.0))
+            if surface_kind in self._sounds:
+                self._play_effect(surface_kind, 0.0, volume=round(_EFFECT_VOLUME[kind] * gain))
+            else:
+                self._play_effect(kind, 0.0)
 
     def play_player_hit(self):
         self._play_effect(_PLAYER_HIT_SOUND, 0.0)
@@ -630,13 +637,14 @@ class ZombieAudio:
     def play_map_toggle(self):
         self._play_effect(_MAP_SOUND, 0.0)
 
-    def _play_effect(self, kind, distance, *, pan=0.0):
+    def _play_effect(self, kind, distance, *, pan=0.0, volume=None):
         sound = self._sounds.get(kind)
         if sound is None or distance >= _HEARING_RANGE:
             return
         self._stop_channel(kind)
         gain = 1.0 - distance / _HEARING_RANGE
-        volume = max(1, round(_EFFECT_VOLUME[kind] * gain))
+        base_volume = _EFFECT_VOLUME[kind] if volume is None else volume
+        volume = max(1, round(base_volume * gain))
         p.Mix_VolumeChunk(sound, self._settings.effect_volume(volume))
         self._start_channel(kind, sound, pan)
 

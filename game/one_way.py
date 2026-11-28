@@ -7,13 +7,15 @@ if __package__:
     from .core import wall_blocks
     from .delivery import DeliveryWorld, INTERACTION_RANGE
     from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION, WARNING_START)
+                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
+                                 WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
 else:
     from combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from core import wall_blocks
     from delivery import DeliveryWorld, INTERACTION_RANGE
     from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION, WARNING_START)
+                                SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
+                                WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
 
 
 SHUTTER_WARNING_SECONDS = 8.0
@@ -26,6 +28,7 @@ GENERATOR_OFF_SECONDS = 6.0
 GENERATOR_RUNNING_SECONDS = 4.0
 GENERATOR_MASK_RADIUS = 170.0
 GENERATOR_FOOTSTEP_FACTOR = 0.35
+_SURFACE_FOOTSTEP_FACTORS = {"metal": 1.5, "dirt": 0.5}
 
 
 class OneWayWorld(DeliveryWorld):
@@ -34,6 +37,7 @@ class OneWayWorld(DeliveryWorld):
     pry_position = PRY_POSITION
     shelter_listen_point = SHELTER_LISTEN_POINT
     generator_position = WAREHOUSE_GENERATOR_POSITION
+    warehouse_surfaces = WAREHOUSE_SURFACES
 
     @property
     def available_contracts(self):
@@ -50,6 +54,10 @@ class OneWayWorld(DeliveryWorld):
 
     def reset(self):
         super().reset()
+        for zombie in self.zombies:
+            if (zombie.x, zombie.y) == WAREHOUSE_WATCH_POSITION:
+                zombie.aim_angle = -math.pi / 2
+                break
         self.has_crowbar = False
         self.crowbar_equipped = False
         self.pry_gate = replace(PRY_GATE)
@@ -86,9 +94,17 @@ class OneWayWorld(DeliveryWorld):
         phase = (self.elapsed_play_time + 1e-9) % cycle
         return self.result == "playing" and self.parcel == "carrying" and phase >= GENERATOR_OFF_SECONDS
 
+    def footstep_surface(self, point):
+        x, y = point
+        for surface, (left, bottom, right, top) in self.warehouse_surfaces:
+            if left <= x < right and bottom <= y < top:
+                return surface
+        return "normal"
+
     def _footstep_noise_radius(self, radius):
-        if (self.generator_running
-                and math.dist((self.player.x, self.player.y), self.generator_position) <= GENERATOR_MASK_RADIUS):
+        point = (self.player.x, self.player.y)
+        radius *= _SURFACE_FOOTSTEP_FACTORS.get(self.footstep_surface(point), 1.0)
+        if self.generator_running and math.dist(point, self.generator_position) <= GENERATOR_MASK_RADIUS:
             return radius * GENERATOR_FOOTSTEP_FACTOR
         return radius
 

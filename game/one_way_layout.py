@@ -15,6 +15,18 @@ PRY_POSITION = (3745, 1945)
 SHELTER_LISTEN_POINT = (4245, 1791)
 HEAVY_PATROL = ((4470, 1858), (4160, 1858))
 WAREHOUSE_GENERATOR_POSITION = (3970, 2052)
+WAREHOUSE_WATCH_POSITION = (4065, 2010)
+WAREHOUSE_BUS_STOP = (3905, 2115)
+# The bus stop separates the loading plates from the dirt path behind it.
+WAREHOUSE_METAL_PATH = ((3885, 2075), (4150, 2075))
+WAREHOUSE_DIRT_PATH = (WAREHOUSE_METAL_PATH[0], (3885, 2192), (4094, 2192),
+                       (4094, 2103), (4150, 2103), WAREHOUSE_METAL_PATH[-1])
+WAREHOUSE_SURFACES = (
+    ("metal", (3870, 2058, 4109, 2092)),
+    ("dirt", (3870, 2092, 3901, 2209)),
+    ("dirt", (3901, 2177, 4078, 2209)),
+    ("dirt", (4078, 2092, 4109, 2209)),
+)
 # Warehouse rounds before the motor, exposed main-road rounds afterward.
 FORK_PATROLS = (
     (((3860, 2075), (3930, 2075)), ((3840, 1853), (3920, 1860))),
@@ -31,7 +43,7 @@ _APPROACH = (_PICKUP, (2600, 951), (2600, 1330), (2900, 1330),
              (2900, 1720), (3725, 1720), _FORK)
 _SHELTER_ROUTE = ((4150, 1850), (4325, 1850), _DELIVERY.position)
 MAIN_ROUTE = (*_APPROACH, *_SHELTER_ROUTE)
-DETOUR_ROUTE = (*_APPROACH, (3725, 2075), (4150, 2075), *_SHELTER_ROUTE)
+DETOUR_ROUTE = (*_APPROACH, (3725, 2075), *WAREHOUSE_METAL_PATH, *_SHELTER_ROUTE)
 PRY_ROUTE = (*_APPROACH, (3690, 1918), PRY_POSITION, (3805, 1945), (3805, 1850), *_SHELTER_ROUTE)
 
 _west, _south, _east, _north = _AREA
@@ -64,16 +76,17 @@ _WALLS = (
 
 ONE_WAY_CONTRACT = DeliveryContract(
     "막힌 도로", "멈춘 트럭에서 택배를 꺼내 대피소 보급실로 전달", "보통",
-    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), (3630, 1995), (4066, 2132)),
+    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), (3630, 1995), WAREHOUSE_WATCH_POSITION),
     (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, truck_position=_TRUCK, number=1,
     weapon_pickup=(3690, 1918),
     layout=DeliveryLayout(
         "neighborhood/shop-ground.png", SHOP_TOWN_ROADS, _WALLS,
         road_labels=((2410, 920, "막힌 도로"), (3580, 1720, "큰길"),
                      (3640, 2075, "창고 우회로"), (*WAREHOUSE_GENERATOR_POSITION, "창고 발전기"),
+                     (3950, 2085, "철판 지름길"), (3985, 2200, "흙길 우회"),
                      (4315, 1940, "대피소"),
                      (*SHELTER_LISTEN_POINT, "차량 뒤 엄폐")),
-        detour_routes=(DETOUR_ROUTE[len(_APPROACH) - 1:],),
+        detour_routes=(DETOUR_ROUTE[len(_APPROACH) - 1:], WAREHOUSE_DIRT_PATH),
         streetlights=((2345, 978), (2610, 1308), (2910, 1710), (3396, 1748),
                       (3688, 1735), (3788, 1850), (3955, 1821), (4160, 1855), (4396, 1870)),
         bottle_pickups=((2350, 955), (3380, 1715), (3685, 1868), (4230, 1780)),

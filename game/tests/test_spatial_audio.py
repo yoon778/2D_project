@@ -254,6 +254,7 @@ class ZombieAudioTests(unittest.TestCase):
         names = ("zombie_step", "zombie_step_heavy", "zombie_groan", "zombie_groan_heavy",
                  "bat_swing", "zombie_hit", "zombie_hit_heavy",
                  "player_walk", "player_run", "player_sneak", "player_hit",
+                 "player_step_metal", "player_step_dirt",
                  "parcel_pickup", "parcel_drop", "bottle_pickup", "map_rustle",
                  "bottle_break", "gate_open", "shutter_close", "bridge_motor",
                  "warehouse_generator", "vehicle_alarm", "truck_arrive")
@@ -515,6 +516,23 @@ class ZombieAudioTests(unittest.TestCase):
         self.backend.Mix_PlayChannelTimed.assert_called_once_with(-1, run, 0, -1)
         self.audio.update_player_steps(16, sprinting=False, sneaking=False)
         self.backend.Mix_PlayChannelTimed.assert_called_with(-1, walk, 0, -1)
+
+    def test_warehouse_surface_steps_use_distinct_cues_and_keep_gait_cadence(self):
+        metal, dirt = self.sounds["player_step_metal"], self.sounds["player_step_dirt"]
+        self.backend.Mix_PlayChannelTimed.side_effect = range(4)
+        self.backend.Mix_GetChunk.return_value = metal
+        self.audio.update_player_steps(16, sprinting=False, sneaking=False)
+        self.audio.update_player_steps(15, sprinting=False, sneaking=False, surface="metal")
+        self.backend.Mix_PlayChannelTimed.assert_not_called()
+        self.audio.update_player_steps(1, sprinting=False, sneaking=False, surface="metal")
+        self.audio.update_player_steps(32, sprinting=False, sneaking=True, surface="metal")
+        self.backend.Mix_GetChunk.return_value = dirt
+        self.audio.update_player_steps(32, sprinting=False, sneaking=False, surface="dirt")
+        self.audio.update_player_steps(32, sprinting=False, sneaking=True, surface="dirt")
+        self.assertEqual(self.backend.Mix_PlayChannelTimed.call_args_list,
+                         [call(-1, sound, 0, -1) for sound in (metal, metal, dirt, dirt)])
+        self.assertEqual(self.backend.Mix_VolumeChunk.call_args_list,
+                         [call(metal, 49), call(metal, 23), call(dirt, 20), call(dirt, 10)])
 
     def test_player_hit_uses_a_distinct_effect_channel(self):
         zombie, player = self.sounds["zombie_hit"], self.sounds["player_hit"]

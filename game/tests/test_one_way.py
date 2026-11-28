@@ -5,7 +5,8 @@ from game.combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, Zombie
 from game.core import WALK_SPEED, Wall, wall_blocks
 from game.one_way import (CROWBAR_REACH, GENERATOR_MASK_RADIUS, GENERATOR_OFF_SECONDS, GENERATOR_RUNNING_SECONDS,
                           SHUTTER_WARNING_SECONDS, OneWayWorld)
-from game.one_way_layout import DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, WARNING_START
+from game.one_way_layout import (DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, WAREHOUSE_DIRT_PATH,
+                                 WAREHOUSE_METAL_PATH, WARNING_START)
 from game.zombie_navigation import can_walk_direct
 
 
@@ -210,6 +211,52 @@ class OneWayTests(unittest.TestCase):
                 world.elapsed_play_time = phase
                 world.update(.42, 1, 0)
                 self.assertEqual(listener.state, expected)
+
+    def test_warehouse_dirt_path_rejoins_the_shorter_metal_path(self):
+        self.assertEqual(WAREHOUSE_DIRT_PATH[0], WAREHOUSE_METAL_PATH[0])
+        self.assertEqual(WAREHOUSE_DIRT_PATH[-1], WAREHOUSE_METAL_PATH[-1])
+        lengths = []
+        for path in (WAREHOUSE_METAL_PATH, WAREHOUSE_DIRT_PATH):
+            legs = tuple(zip(path, path[1:]))
+            self.assertTrue(all(can_walk_direct(start, end, self.world.walls) for start, end in legs))
+            lengths.append(sum(math.dist(start, end) for start, end in legs))
+        self.assertLess(*lengths)
+
+    def test_warehouse_footstep_hearing_by_surface_stance_and_generator_phase(self):
+        world = self.world
+        centers = {}
+        for surface, (left, bottom, right, top) in world.warehouse_surfaces:
+            center = ((left + right) / 2, (bottom + top) / 2)
+            if math.dist(center, world.generator_position) <= GENERATOR_MASK_RADIUS:
+                centers.setdefault(surface, center)
+        self.assertEqual(set(centers), {"metal", "dirt"})
+        self.assertEqual(world.footstep_surface(world.pickup), "normal")
+        for surface, sneak, running, limit in (
+            ("metal", False, False, 135.0),
+            ("metal", True, False, 67.5),
+            ("metal", False, True, 47.25),
+            ("metal", True, True, 23.625),
+            ("dirt", False, False, 45.0),
+            ("dirt", True, False, 22.5),
+            ("dirt", False, True, 15.75),
+            ("dirt", True, True, 7.875),
+        ):
+            with self.subTest(surface=surface, sneak=sneak, running=running):
+                world.reset()
+                self.receive_parcel()
+                point = centers[surface]
+                self.move_to(point)
+                self.assertEqual(world.footstep_surface(point), surface)
+                world.elapsed_play_time = GENERATOR_OFF_SECONDS if running else 0
+                self.assertEqual(world.generator_running, running)
+                x, y = point
+                near = Zombie(x + limit - .1, y)
+                far = Zombie(x + limit + .1, y)
+                world.zombies = [near, far]
+                # Emit one completed step and inspect hearing before vision runs.
+                world._advance_footsteps(36, sprinting=False, sneak=sneak)
+                self.assertEqual(near.heard_at, point)
+                self.assertIsNone(far.heard_at)
 
     def test_generator_does_not_dampen_attack_or_bottle_noise(self):
         world = self.world

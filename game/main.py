@@ -7,6 +7,7 @@ from dataclasses import replace
 from functools import lru_cache
 import math
 from pathlib import Path
+from random import Random
 import time
 
 import pico2d.pico2d as p
@@ -24,6 +25,7 @@ from delivery import (BUS_STOP, DELIVERY_CONTRACTS, FRONT_HOME_STOP, INTERACTION
 from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEARING_DISTANCE, select_footstep_sources
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
 from locomotion import Locomotion, select_facing
+from one_way_layout import WAREHOUSE_BUS_STOP
 from play_hud import (INTERACTION_LABELS, PAUSE_MENU, POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
                       timed_shutter_label, truck_return_guidance)
 from player_visual import PlayerVisual, load_atlas
@@ -384,9 +386,11 @@ def wall_covers(wall, left, bottom, x, y, alpha_rows=None, *, ground_scale=GROUN
                for plane in house_planes(wall, left, bottom, ground_scale=ground_scale))
 
 
-def building_covers_player(wall, player, camera, *, ground_scale=GROUND_SCALE_Y):
-    if (not isinstance(wall, NeighborhoodWall) or wall.texture not in BUILDING_TEXTURES
-            or player.y < wall.y + wall.depth):
+def building_covers_player(wall, player, camera, *, ground_scale=GROUND_SCALE_Y, warehouse_dirt=False):
+    if not isinstance(wall, NeighborhoodWall) or player.y < wall.y + wall.depth:
+        return False
+    warehouse_stop = warehouse_dirt and wall.texture == "bus-stop" and (wall.x, wall.y) == WAREHOUSE_BUS_STOP
+    if wall.texture not in BUILDING_TEXTURES and not warehouse_stop:
         return False
     # The ground anchor keeps the cutaway stable across poses and held equipment.
     left, bottom = world_to_screen(wall.x, wall.y, camera, ground_scale=ground_scale)
@@ -430,6 +434,51 @@ def load_wall_alpha(path):
         return tuple(pixels[row * pitch + 3:row * pitch + width * 4:4] for row in range(height))
     finally:
         p.SDL_FreeSurface(surface)
+
+
+def load_warehouse_ground(path, canvas_size, world_size, surfaces):
+    ground = p.IMG_Load(str(path).encode("utf-8"))
+    if not ground:
+        raise OSError(f"Could not load warehouse ground: {path}")
+    width, height = canvas_size
+    scale_x, scale_y = width / world_size[0], height / world_size[1]
+    grit = Random(119)
+
+    def fill(x, y, w, h, color):
+        rect = p.SDL_Rect(x, y, w, h)
+        pixel = p.SDL_MapRGB(ground.contents.format, *color)
+        if p.SDL_FillRect(ground, ctypes.byref(rect), pixel) != 0:
+            raise RuntimeError(f"Could not paint warehouse ground: {p.SDL_GetError()!r}")
+
+    try:
+        if (ground.contents.w, ground.contents.h) != (width, height):
+            raise ValueError(f"Warehouse ground canvas differs from layout: {path}")
+        # Paint world-aligned materials into the ground that existing lights already sample.
+        for material, (left, bottom, right, top) in surfaces:
+            x0, x1 = round(left * scale_x), round(right * scale_x)
+            y0, y1 = height - round(top * scale_y), height - round(bottom * scale_y)
+            if material == "metal":
+                fill(x0, y0, x1 - x0, y1 - y0, (99, 119, 125))
+                fill(x0, y0, x1 - x0, 1, (148, 158, 147))
+                fill(x0, y1 - 1, x1 - x0, 1, (59, 76, 78))
+                for x in range(x0 + 1, x1 - 1, 11):
+                    fill(x, y0 + 1, 1, y1 - y0 - 2, (62, 79, 84))
+                    fill(x + 1, y0 + 2, 1, 1, (167, 171, 149))
+                    fill(x + 1, y1 - 3, 1, 1, (145, 151, 139))
+            else:
+                fill(x0, y0, x1 - x0, y1 - y0, (113, 89, 62))
+                for _ in range((x1 - x0) * (y1 - y0) // 7):
+                    x, y = grit.randrange(x0, x1), grit.randrange(y0, y1)
+                    fill(x, y, 1, 1, grit.choice(((139, 112, 75), (89, 74, 55))))
+        texture = p.SDL_CreateTextureFromSurface(p.renderer, ground)
+        if not texture:
+            raise RuntimeError(f"Could not upload warehouse ground: {p.SDL_GetError()!r}")
+    finally:
+        p.SDL_FreeSurface(ground)
+    image = p.Image(texture)
+    if p.SDL_SetTextureScaleMode(image.texture, p.SDL_ScaleModeNearest) != 0:
+        raise RuntimeError(f"Warehouse ground nearest sampling failed: {p.SDL_GetError()!r}")
+    return image
 
 
 @lru_cache(maxsize=8)
@@ -521,7 +570,7 @@ class Renderer:
         self.combat_visual = None
         self.trash_can = None
         self.neighborhood_ground = None
-        self.ground_file = None
+        self.ground_key = None
         self.map_icons = None
         self.contract_previews = []
         self.truck_visual = None
@@ -578,14 +627,18 @@ class Renderer:
             ground_file = "neighborhood/shop-ground.png"
         else:
             ground_file = contract.layout.ground_file if contract.layout is not None else "neighborhood/ground.png"
-        if self.ground_file == ground_file:
+        surfaces = self.delivery.warehouse_surfaces if getattr(self.delivery, "one_way", False) is True else ()
+        ground_key = ground_file, surfaces
+        if self.ground_key == ground_key:
             return
         world_w, world_h = self.delivery.world_size
-        self.neighborhood_ground = load_atlas(BASE_DIR / "assets" / ground_file,
-                                              [round(world_w / 2), round(world_h * GROUND_SCALE_Y / 2)])
+        path = BASE_DIR / "assets" / ground_file
+        canvas_size = [round(world_w / 2), round(world_h * GROUND_SCALE_Y / 2)]
+        self.neighborhood_ground = (load_warehouse_ground(path, canvas_size, (world_w, world_h), surfaces)
+                                    if surfaces else load_atlas(path, canvas_size))
         if p.SDL_SetTextureBlendMode(self.neighborhood_ground.texture, p.SDL_BLENDMODE_BLEND) != 0:
             raise RuntimeError(f"Ground blend mode failed: {p.SDL_GetError()!r}")
-        self.ground_file = ground_file
+        self.ground_key = ground_key
 
     def load_neighborhood(self):
         self.combat_visual.load_zombie_appearances()
@@ -765,6 +818,8 @@ class Renderer:
 
     def update_building_fades(self, player, walls, dt):
         ground_scale = self.ground_scale()
+        warehouse_dirt = (getattr(self.delivery, "one_way", False) is True
+                          and self.delivery.footstep_surface((player.x, player.y)) == "dirt")
         room = interior_room(self.delivery)
         inside = room is not None and room.contains((player.x, player.y))
         if room is not None:
@@ -777,7 +832,8 @@ class Renderer:
             opacity = self.building_opacity(wall)
             front_wall = (inside and isinstance(wall, NeighborhoodWall) and wall.texture == "interior-wall"
                           and wall.y == room.y and wall.width > wall.depth)
-            if front_wall or building_covers_player(wall, player, self.camera, ground_scale=ground_scale):
+            if front_wall or building_covers_player(wall, player, self.camera, ground_scale=ground_scale,
+                                                    warehouse_dirt=warehouse_dirt):
                 remaining = opacity - dt / BUILDING_FADE_OUT
                 self._building_fades[key] = 0.0 if remaining <= 1e-12 else remaining
             elif opacity < 1.0:
@@ -3331,8 +3387,8 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                 impact_position = (strike.primary_target.x, strike.primary_target.y)
                 impact_pan = sound_position(listener, impact_position)[1] * .6
                 if delivery_run:
-                    dx, dy = impact_position[0] - player.x, impact_position[1] - player.y
-                    hit_angle = math.atan2(dy, dx) if dx or dy else strike.angle
+                    impact_dx, impact_dy = impact_position[0] - player.x, impact_position[1] - player.y
+                    hit_angle = math.atan2(impact_dy, impact_dx) if impact_dx or impact_dy else strike.angle
             if player_hit:
                 strength = 4
                 hit_angle = None
@@ -3447,8 +3503,9 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     sound_distance, sound_pan = sound_position(listener, world.vehicle_alarm_source)
                     zombie_audio.play_vehicle_alarm(sound_distance, pan=sound_pan)
                 if hearing_active:
+                    surface = world.footstep_surface(listener) if one_way else "normal"
                     zombie_audio.update_player_steps(math.hypot(dx, dy), sprinting=world.sprinting,
-                                                    sneaking=world.sneaking)
+                                                    sneaking=world.sneaking, surface=surface)
             if smoke_test:
                 name, player.x, player.y = smoke_poses[frame]
             if active and world.result == "playing":

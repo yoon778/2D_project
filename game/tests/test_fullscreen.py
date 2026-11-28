@@ -13,6 +13,10 @@ import pico2d.pico2d as p
 import display
 import main
 from contract_selection import contract_card_at
+from core import Wall
+from flashlight import Flashlight
+from one_way import OneWayWorld
+from one_way_layout import WAREHOUSE_BUS_STOP
 
 
 SHELTER_CARD_POINT = (230, 363)
@@ -144,6 +148,53 @@ class FullscreenTests(unittest.TestCase):
                 self.assertEqual(column[:first], [0xFF000000] * first)
                 self.assertEqual(column[first:end], [0xFFFFFFFF] * (end - first))
                 self.assertEqual(column[end:], [0xFF000000] * (height - end))
+
+    def test_warehouse_surfaces_follow_light_and_dirt_path_stays_visible_behind_bus_stop(self):
+        display.configure(fullscreen=False)
+        world = OneWayWorld()
+        world.skip_route_sequence()
+        renderer = main.Renderer()
+        self.addCleanup(renderer.close)
+        renderer.combat = renderer.delivery = world
+        renderer.load_neighborhood()
+        origin, metal, dirt = (3885, 2133), (3990, 2075), (3990, 2192)
+        world.player.x, world.player.y = origin
+        renderer.follow(world.player)
+
+        def region(point):
+            x, y = renderer.project(*point)
+            return p.SDL_Rect(round(x), main.WINDOW_HEIGHT - 1 - round(y), 1, 1)
+
+        def draw_ground(walls):
+            display.clear()
+            light = Flashlight(origin, 0, walls, world.world_size)
+            renderer.draw_ground_light(light, light.outline(), (110, 110, 110), (0, 0, 0), feathered=True)
+
+        metal_pixel, dirt_pixel, dark = self.render_pixels(
+            lambda: draw_ground(()), region(metal), region(dirt), region((3800, 2112)))
+        self.assertGreater(metal_pixel[0] & 0xFF, (metal_pixel[0] >> 16) & 0xFF)
+        self.assertGreater((dirt_pixel[0] >> 16) & 0xFF, dirt_pixel[0] & 0xFF)
+        self.assertEqual(dark, [0xFF000000])
+        blocked, still_lit = self.render_pixels(
+            lambda: draw_ground((Wall(3960, 2050, 9, 51),)), region(metal), region(dirt))
+        self.assertEqual(blocked, dark)
+        self.assertEqual(still_lit, dirt_pixel)
+
+        world.player.x, world.player.y = (3940, 2192)
+        renderer.follow(world.player)
+        bus_stop = next(wall for wall in world.walls if (wall.x, wall.y) == WAREHOUSE_BUS_STOP)
+        aim = (4100, 2192)
+        draw_scene = lambda: renderer.draw(world.player, world.walls, aim)
+        self.assertEqual(self.render_pixels(draw_scene, region(dirt)), [dark])
+        renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_OUT)
+        self.assertEqual(renderer.building_opacity(bus_stop), 0.0)
+        visible, = self.render_pixels(draw_scene, region(dirt))
+        self.assertGreater((visible[0] >> 16) & 0xFF, 50)
+        beam = renderer.prepare_light(world.player, world.walls, (3940, 2075)).lights[0]
+        self.assertFalse(beam.contains((3940, 2075)))
+        world.player.x, world.player.y = (3885, 2075)
+        renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_IN)
+        self.assertEqual(renderer.building_opacity(bus_stop), 1.0)
 
     def render_pixels(self, draw, *regions):
         samples = []

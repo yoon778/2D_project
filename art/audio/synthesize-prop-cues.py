@@ -1,4 +1,4 @@
-"""Synthesize prop audio and the warehouse generator loop."""
+"""Synthesize environmental effects and the warehouse generator loop."""
 from array import array
 from math import exp, sin, tau
 from pathlib import Path
@@ -75,12 +75,42 @@ def warehouse_generator():
         yield throb * sum(gain * sin(pitch * phase) for pitch, gain in harmonics)
 
 
+def metal_footstep():
+    duration = .15
+    random = Random(691)
+    heel = ((142, .42, .020), (311, .29, .023), (669, .23, .032),
+            (1459, .12, .030), (2087, .046, .020))
+    sole = ((240, .25, .014), (708, .17, .025), (1402, .097, .023))
+    previous = 0.0
+    for frame in range(round(duration * RATE)):
+        time = frame / RATE
+        noise = random.uniform(-1, 1)
+        impact = .15 * (noise - previous) * ramp(time / .0015) * exp(-time / .009)
+        previous = noise
+        yield (impact + damped_modes(time, heel) + damped_modes(time - .023, sole)) * ramp((duration - time) / .020)
+
+
+def dirt_footstep():
+    duration = .13
+    random = Random(692)
+    heel = ((83, .42, .017), (164, .21, .012))
+    grit = 0.0
+    for frame in range(round(duration * RATE)):
+        time = frame / RATE
+        grit += .20 * (random.uniform(-1, 1) - grit)
+        crunch = .67 * ramp(time / .005) * exp(-time / .024)
+        scuff = .31 * ramp((time - .020) / .010) * ramp((.082 - time) / .034)
+        yield (damped_modes(time, heel, attack=.004) + (crunch + scuff) * grit) * ramp((duration - time) / .015)
+
+
 def main():
     assets = Path(__file__).resolve().parents[2] / 'game/assets/audio'
     destination = Path(sys.argv[1]) if len(sys.argv) > 1 else assets
     for name, render, peak in (('bottle_pickup', bottle_pickup, 16000),
                                ('shutter_close', shutter_close, 18750),
-                               ('warehouse_generator', warehouse_generator, 21700)):
+                               ('warehouse_generator', warehouse_generator, 21700),
+                               ('player_step_metal', metal_footstep, 16000),
+                               ('player_step_dirt', dirt_footstep, 16000)):
         signal = list(render())
         gain = peak / max(map(abs, signal))
         samples = array('h', (round(gain * sample) for sample in signal))
