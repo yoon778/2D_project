@@ -16,6 +16,10 @@ TEXT = (244, 239, 225)
 TEAL = (123, 221, 192)
 AMBER = (255, 191, 106)
 SAFE_GREEN = (168, 226, 120)
+GENERATOR_LAMP_COLORS = {"idle": (101, 74, 59), "warning_on": AMBER,
+                         "warning_off": (101, 74, 59), "running": SAFE_GREEN}
+GENERATOR_STATUS_LABELS = {"idle": "발전기 대기", "warning_on": "곧 가동 · 잠깐 대기",
+                           "warning_off": "곧 가동 · 잠깐 대기", "running": "가동 중 · 발소리 감소"}
 WAYPOINT = (46, 79, 122)
 HEALTH = (203, 113, 88)
 ENERGY = (172, 195, 143)
@@ -348,6 +352,23 @@ class PlayHUD:
             center = top + 14 + row * 28
             trace(left + 10, center - 6, arrow, color)
             self._text(label, left + 32, center, SMALL, color)
+
+    def draw_warehouse_fork(self, x, y, generator_signal):
+        directions = (
+            ("철판 지름길 · 발소리 큼", AMBER, ((1, 6), (13, 6), (9, 2), (13, 6), (9, 10))),
+            ("흙길 우회 · 조용함", TEAL, ((6, 13), (6, 1), (2, 5), (6, 1), (10, 5))),
+        )
+        width, height = 210, 78
+        left = max(8, min(self.width - width - 8, round(x - width / 2)))
+        top = max(8, min(self.height - height - 8, round(self.height - 1 - y) + 28))
+        panel(left, top, width, height)
+        for row, (label, color, arrow) in enumerate(directions):
+            center = top + 14 + row * 26
+            trace(left + 10, center - 6, arrow, color)
+            self._text(label, left + 32, center, SMALL, color)
+        fill(left + 10, top + 52, width - 20, 1, SEPARATOR)
+        fill(left + 12, top + 61, 10, 8, (*GENERATOR_LAMP_COLORS[generator_signal], 255))
+        self._text(GENERATOR_STATUS_LABELS[generator_signal], left + 32, top + 65, SMALL, TEXT)
 
     def reset_delivery(self):
         if self._attack_label is not None:

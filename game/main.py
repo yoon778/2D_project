@@ -25,8 +25,9 @@ from delivery import (BUS_STOP, DELIVERY_CONTRACTS, FRONT_HOME_STOP, INTERACTION
 from delivery_audio_state import DeliveryAudioState, EnemyAcoustics, ZOMBIE_HEARING_DISTANCE, select_footstep_sources
 from flashlight import Flashlight, LightField, feathered_beam_mesh, nearby_glow, nearby_glow_strength
 from locomotion import Locomotion, select_facing
-from one_way_layout import WAREHOUSE_BUS_STOP
-from play_hud import (INTERACTION_LABELS, PAUSE_MENU, POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
+from one_way_layout import WAREHOUSE_BUS_STOP, WAREHOUSE_METAL_PATH
+from play_hud import (GENERATOR_LAMP_COLORS, GENERATOR_STATUS_LABELS, INTERACTION_LABELS, PAUSE_MENU,
+                      POWER_OPTION_LABELS, PlayHUD, SAFE_GREEN, SMALL as HUD_SMALL,
                       timed_shutter_label, truck_return_guidance)
 from player_visual import PlayerVisual, load_atlas
 from spatial_audio import AudioSettings, ZombieAudio, ZombieFootstep
@@ -124,6 +125,7 @@ MAP_PLAYER_RADIUS = 14
 PUZZLE_DOT = (255, 211, 72)
 PUZZLE_MARKER_DISTANCE = 210.0
 REPAIR_FORK_HINT_DISTANCE = 105.0
+WAREHOUSE_FORK_HINT_DISTANCE = 125.0
 SHUTTER_BEACON_RANGE = 260.0
 # This bend wraps around the parked truck's east end, clear of the house to its south.
 SHOP_TRUCK_COVER_PATH = ((2413, 951), (2383, 951), (2383, 875))
@@ -2134,9 +2136,9 @@ class Renderer:
             rectangle(x + 13, y + 20, label_width, 23, (16, 24, 28))
             self.font.draw(x + 19, y + 31, label, light_color)
 
-    def draw_warehouse_generator(self, position, running):
+    def draw_warehouse_generator(self, position, signal):
         x, y = self.project(*position)
-        indicator = TEAL if running else (101, 74, 59)
+        indicator = GENERATOR_LAMP_COLORS[signal]
 
         def draw(*, dimmed=False):
             parts = (
@@ -2154,10 +2156,8 @@ class Renderer:
 
         self.draw_lit_upright(position, x, y, (x - 18, y, 37, 29), draw)
         if self.light.contains(position):
-            label = "발전기 가동 · 발소리 감소" if running else "발전기 대기"
-            color = TEAL if running else ORANGE
-            rectangle(x + 22, y + 13, 158 if running else 96, 23, (16, 24, 28))
-            self.font.draw(x + 28, y + 24, label, color)
+            rectangle(x + 22, y + 13, 158, 23, (16, 24, 28))
+            self.font.draw(x + 28, y + 24, GENERATOR_STATUS_LABELS[signal], WHITE)
 
     def draw_bridge_terrain(self, puzzle):
         x, y, width, depth = puzzle.channel_rect
@@ -2555,7 +2555,7 @@ class Renderer:
                 elif one_way and actor == warehouse_entrance:
                     self.draw_control_box(actor, "창고 우회 · 엄폐", TEAL, label_width=134)
                 elif one_way and actor == delivery.generator_position:
-                    self.draw_warehouse_generator(actor, delivery.generator_running)
+                    self.draw_warehouse_generator(actor, delivery.generator_signal)
                 elif one_way and actor == delivery.pry_position:
                     self.draw_control_box(actor, "샛문 · 개방 소음", ORANGE, label_width=134,
                                           outline=active_device_outline if delivery.has_crowbar else None)
@@ -2730,6 +2730,11 @@ class Renderer:
                         if math.dist(origin, fork) <= REPAIR_FORK_HINT_DISTANCE and not any(
                                 wall_blocks(origin, fork, wall) for wall in delivery.walls):
                             self.play_hud.draw_repair_fork(*self.project(*fork))
+                    if getattr(delivery, "one_way", False) is True:
+                        fork = WAREHOUSE_METAL_PATH[0]
+                        if math.dist(origin, fork) <= WAREHOUSE_FORK_HINT_DISTANCE and not any(
+                                wall_blocks(origin, fork, wall) for wall in delivery.walls):
+                            self.play_hud.draw_warehouse_fork(*self.project(*fork), delivery.generator_signal)
                     self.draw_nearby_action(*foot)
             else:
                 self.draw_delivery_result()

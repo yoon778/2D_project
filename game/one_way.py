@@ -26,6 +26,8 @@ SHUTTER_CLOSE_NOISE = 190.0
 PRY_GATE_NOISE = 230.0
 GENERATOR_OFF_SECONDS = 6.0
 GENERATOR_RUNNING_SECONDS = 4.0
+GENERATOR_WARNING_SECONDS = 1.2
+GENERATOR_BLINK_INTERVAL = 0.2
 GENERATOR_MASK_RADIUS = 170.0
 GENERATOR_FOOTSTEP_FACTOR = 0.35
 _SURFACE_FOOTSTEP_FACTORS = {"metal": 1.5, "dirt": 0.5}
@@ -88,11 +90,30 @@ class OneWayWorld(DeliveryWorld):
         return "쇠지렛대" if self.crowbar_equipped else "나무 배트"
 
     @property
-    def generator_running(self):
+    def _generator_phase(self):
+        if self.result != "playing" or self.parcel != "carrying":
+            return None
         cycle = GENERATOR_OFF_SECONDS + GENERATOR_RUNNING_SECONDS
         # Simulation ticks accumulate floating-point error at the switch points.
-        phase = (self.elapsed_play_time + 1e-9) % cycle
-        return self.result == "playing" and self.parcel == "carrying" and phase >= GENERATOR_OFF_SECONDS
+        return (self.elapsed_play_time + 1e-9) % cycle
+
+    @property
+    def generator_running(self):
+        phase = self._generator_phase
+        return phase is not None and phase >= GENERATOR_OFF_SECONDS
+
+    @property
+    def generator_signal(self):
+        phase = self._generator_phase
+        if phase is None:
+            return "idle"
+        if phase >= GENERATOR_OFF_SECONDS:
+            return "running"
+        warning_elapsed = phase - (GENERATOR_OFF_SECONDS - GENERATOR_WARNING_SECONDS)
+        if warning_elapsed < 0:
+            return "idle"
+        pulse = int(warning_elapsed / GENERATOR_BLINK_INTERVAL)
+        return "warning_on" if pulse % 2 == 0 else "warning_off"
 
     def footstep_surface(self, point):
         x, y = point

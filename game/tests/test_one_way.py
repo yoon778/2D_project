@@ -189,6 +189,32 @@ class OneWayTests(unittest.TestCase):
         world.reset()
         self.assertFalse(world.generator_running)
 
+    def test_generator_signal_flashes_before_the_same_running_phase(self):
+        world = self.world
+        world.elapsed_play_time = 4.8
+        self.assertEqual(world.generator_signal, "idle")
+        world.reset()
+        self.receive_parcel()
+        world.zombies.clear()
+        self.move_to(world.generator_position)
+        previous = 0.0
+        for elapsed, signal in ((4.799, "idle"), (4.8, "warning_on"), (4.999, "warning_on"),
+                                (5.0, "warning_off"), (5.2, "warning_on"), (5.4, "warning_off"),
+                                (5.6, "warning_on"), (5.8, "warning_off"), (5.999, "warning_off"),
+                                (6.0, "running"), (9.999, "running"), (10.0, "idle"),
+                                (14.8, "warning_on")):
+            with self.subTest(elapsed=elapsed):
+                world.update(elapsed - previous)
+                previous = elapsed
+                self.assertEqual(world.generator_signal, signal)
+                running = signal == "running"
+                self.assertEqual(world.generator_running, running)
+                self.assertEqual(world._footstep_noise_radius(100), 35 if running else 100)
+        world.result = "defeated"
+        self.assertEqual(world.generator_signal, "idle")
+        world.reset()
+        self.assertEqual(world.generator_signal, "idle")
+
     def test_generator_masks_only_local_footsteps_and_never_sight(self):
         for phase, offset, wall, expected in (
             (0, -60, True, "investigate"),

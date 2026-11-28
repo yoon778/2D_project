@@ -16,7 +16,8 @@ from contract_selection import contract_card_at
 from core import Wall
 from flashlight import Flashlight
 from one_way import OneWayWorld
-from one_way_layout import WAREHOUSE_BUS_STOP
+from one_way_layout import WAREHOUSE_BUS_STOP, WAREHOUSE_METAL_PATH
+from play_hud import AMBER, SAFE_GREEN, TEAL
 
 
 SHELTER_CARD_POINT = (230, 363)
@@ -195,6 +196,41 @@ class FullscreenTests(unittest.TestCase):
         world.player.x, world.player.y = (3885, 2075)
         renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_IN)
         self.assertEqual(renderer.building_opacity(bus_stop), 1.0)
+
+    def test_warehouse_fork_shows_both_directions_and_the_generator_signal(self):
+        display.configure(fullscreen=False)
+        world = OneWayWorld()
+        world.skip_route_sequence()
+        self.assertTrue(world.interact())
+        renderer = main.Renderer()
+        self.addCleanup(renderer.close)
+        renderer.combat = renderer.delivery = world
+        renderer.load_neighborhood()
+
+        def capture(position, elapsed):
+            world.player.x, world.player.y = position
+            world.elapsed_play_time = elapsed
+            renderer.follow(world.player)
+            x, y = renderer.project(*WAREHOUSE_METAL_PATH[0])
+            left, top = round(x - 105), round(main.WINDOW_HEIGHT - 1 - y) + 28
+            regions = [p.SDL_Rect(left + dx, top + dy, 1, 1) for dx, dy in ((16, 14), (16, 40), (16, 64))]
+            aim = (position[0] - 150, position[1])
+            return [((sample >> 16) & 255, (sample >> 8) & 255, sample & 255) for (sample,) in
+                    self.render_pixels(lambda: renderer.draw(world.player, world.walls, aim), *regions)]
+
+        entry = (3800, 2075)
+        idle = capture(entry, 4.79)
+        self.assertEqual(idle[:2], [AMBER, TEAL])
+        self.assertEqual(capture(entry, 4.8), [AMBER, TEAL, AMBER])
+        self.assertEqual(capture(entry, 5), idle)
+        self.assertEqual(capture(entry, 6), [AMBER, TEAL, SAFE_GREEN])
+        self.assertEqual(capture(entry, 10), idle)
+        for hidden in ((3930, 2182), (3755, 2075)):
+            with self.subTest(hidden=hidden):
+                metal, dirt, lamp = capture(hidden, 4.8)
+                self.assertNotEqual(metal, AMBER)
+                self.assertNotEqual(dirt, TEAL)
+                self.assertNotEqual(lamp, AMBER)
 
     def render_pixels(self, draw, *regions):
         samples = []
