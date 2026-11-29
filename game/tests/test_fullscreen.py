@@ -197,7 +197,7 @@ class FullscreenTests(unittest.TestCase):
         renderer.update_building_fades(world.player, world.walls, main.BUILDING_FADE_IN)
         self.assertEqual(renderer.building_opacity(bus_stop), 1.0)
 
-    def test_warehouse_fork_shows_both_directions_and_the_generator_signal(self):
+    def test_one_way_routes_are_on_the_map_and_the_signal_stays_in_the_world(self):
         display.configure(fullscreen=False)
         world = OneWayWorld()
         world.skip_route_sequence()
@@ -225,30 +225,40 @@ class FullscreenTests(unittest.TestCase):
                     self.render_pixels(lambda: renderer.draw(world.player, world.walls, aim), *regions)]
 
         entry = (3850, 2075)
-        amber, blue, off = (255, 182, 78), (108, 209, 230), (76, 70, 61)
-        markings = [amber, amber, blue, blue]
-        idle = [*markings, off, off]
-        first_metal, _, first_dirt, _, warning, ready = capture((3800, 2075), 4.8)
-        self.assertEqual((first_metal, first_dirt, warning, ready), (amber, blue, amber, off))
+        amber, old_blue, off = (255, 182, 78), (108, 209, 230), (76, 70, 61)
+        self.assertEqual(capture((3800, 2075), 4.8)[-2:], [amber, off])
         workshop = next(wall for wall in world.walls if (wall.x, wall.y) == (3825, 1930))
         self.assertEqual(renderer.building_opacity(workshop), 0.0)
         self.assertTrue(main.wall_blocks((3850, 2075), (3850, 1910), workshop))
-        self.assertEqual(capture(entry, 4.79), idle)
-        self.assertEqual(capture(entry, 4.8), [*markings, amber, off])
-        self.assertEqual(capture(entry, 5), idle)
-        self.assertEqual(capture(entry, 6), [*markings, off, SAFE_GREEN])
-        self.assertEqual(capture(entry, 10), idle)
+        for elapsed, lights in ((4.79, [off, off]), (4.8, [amber, off]), (5, [off, off]),
+                                (6, [off, SAFE_GREEN]), (10, [off, off])):
+            with self.subTest(elapsed=elapsed):
+                samples = capture(entry, elapsed)
+                self.assertEqual(samples[-2:], lights)
+                for sample, old_mark in zip(samples[:4], (amber, amber, old_blue, old_blue)):
+                    self.assertNotEqual(sample, old_mark)
         with (patch.object(renderer.play_hud, "_text", wraps=renderer.play_hud._text) as hud_text,
               patch.object(renderer.font, "draw", wraps=renderer.font.draw) as world_text):
             capture(entry, 4.8, aim=world.generator_position)
-            capture((3740, 2075), 4.8, aim=(3690, 2075))
-        for label in [call.args[0] for call in hud_text.call_args_list] + [
-                call.args[2] for call in world_text.call_args_list]:
-            self.assertFalse(any(word in label for word in ("철판", "흙길", "발전기", "가동", "창고 우회 · 엄폐")), label)
+            capture((3725, 1945), 4.8, aim=world.pry_position)
+            world.shutter_status = "closed"
+            capture((3725, 1850), 4.8, aim=world.timed_shutter_position)
+            world.bottle_pickups.clear()
+            capture(world.shelter_listen_point, 4.8)
+            capture(world.weapon_pickup, 4.8)
+        labels = [call.args[0] for call in hud_text.call_args_list] + [call.args[2] for call in world_text.call_args_list]
+        self.assertIn("쇠지렛대 줍기", labels)
+        guide_words = ("철판", "흙길", "발전기", "우회", "큰길", "개방 소음", "유인", "지나가면 잠행")
+        self.assertFalse([label for label in labels if any(word in label for word in guide_words)])
         for hidden in ((3930, 2182), (3755, 2075)):
             with self.subTest(hidden=hidden):
-                for sample, color in zip(capture(hidden, 4.8), [*markings, amber, off]):
-                    self.assertNotEqual(sample, color)
+                self.assertNotEqual(capture(hidden, 4.8)[-2], amber)
+
+        with patch.object(renderer.font, "draw", wraps=renderer.font.draw) as map_text:
+            self.render_pixels(lambda: renderer.draw_map(world.player))
+        map_labels = [call.args[2] for call in map_text.call_args_list]
+        self.assertIn("철판길", map_labels)
+        self.assertIn("흙길", map_labels)
 
     def render_pixels(self, draw, *regions):
         samples = []

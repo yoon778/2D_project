@@ -6,10 +6,10 @@ import pico2d.pico2d as p
 
 if __package__:
     from .combat import MAX_STAMINA
-    from .delivery import INTERACTION_RANGE, MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
+    from .delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 else:
     from combat import MAX_STAMINA
-    from delivery import INTERACTION_RANGE, MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
+    from delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 
 
 TEXT = (244, 239, 225)
@@ -614,15 +614,6 @@ class PlayHUD:
         bridge = world.bridge_puzzle
         if alarm:
             self._notice("차량 경보", AMBER, offset=notice_offset)
-        elif one_way and world.shutter_status in ("warning", "blocked"):
-            self._notice(timed_shutter_label(world), AMBER, offset=notice_offset)
-        elif one_way and world.weapon_name != "쇠지렛대" and world.pry_gate is not None and math.dist(
-                (world.player.x, world.player.y), world.pry_position) <= INTERACTION_RANGE:
-            hint = "G · 쇠지렛대로 교체" if world.has_crowbar else "샛문을 열려면 쇠지렛대 필요"
-            self._notice(hint, AMBER, offset=notice_offset)
-        elif (one_way and world.shutter_status == "closed" and world.player.x < world.timed_shutter.x) and math.dist(
-                (world.player.x, world.player.y), world.timed_shutter_position) <= 190:
-            self._notice("큰길 차단 · 창고 우회로", AMBER, offset=notice_offset)
         elif bridge is not None and world.can_reach_bridge_panel() and not (bridge.has_key or bridge.bridge_down):
             self._notice("관리실 잠김 · 경비초소에 열쇠", AMBER, offset=notice_offset)
         elif world.warehouse_power_available and any(

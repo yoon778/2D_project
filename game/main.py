@@ -125,7 +125,6 @@ PUZZLE_DOT = (255, 211, 72)
 PUZZLE_MARKER_DISTANCE = 210.0
 REPAIR_FORK_HINT_DISTANCE = 105.0
 WAREHOUSE_FORK_HINT_DISTANCE = 125.0
-WAREHOUSE_DIRT_MARK = (108, 209, 230)
 WAREHOUSE_LAMP_OFF = (76, 70, 61)
 SHUTTER_BEACON_RANGE = 260.0
 # This bend wraps around the parked truck's east end, clear of the house to its south.
@@ -1480,12 +1479,10 @@ class Renderer:
         features = []
         if getattr(world, "one_way", False) is True:
             shutter_color = MAP_CLOSED_GATE if world.shutter_status == "closed" else MAP_PICKUP
-            main_label = "큰길 · 짧지만 노출" if world.shutter_status == "waiting" else timed_shutter_label(world)
-            features.append(("S", main_label, world.shutter_status != "waiting", shutter_color))
+            features.append(("S", timed_shutter_label(world), world.shutter_status != "waiting", shutter_color))
             opened = world.pry_gate is None
-            gate_label = "샛문 · 짧은 지름길" if opened else "샛문 · 쇠지렛대 / 개방 소음"
+            gate_label = "샛문 · 열림" if opened else "샛문 · 잠김"
             features.append(("G", gate_label, opened, MAP_OPEN_GATE))
-            features.append((None, "창고 우회 · 길지만 엄폐", True, MAP_OPEN_GATE))
         if world.shutter_wall is not None:
             state = "닫힘" if world.shutter_closed else "열림"
             features.append(("S", f"주차장 셔터 · {state}", world.shutter_closed, MAP_PICKUP))
@@ -2054,10 +2051,8 @@ class Renderer:
     def draw_shutter_control(self, position, *, closed, outline=None):
         self.draw_control_box(position, "닫힘" if closed else "셔터", TEAL if closed else ORANGE, outline=outline)
 
-    def draw_one_way_shutter_signal(self, position, world, origin, walls, *, show_label=True):
+    def draw_one_way_shutter_signal(self, position, world, origin, walls):
         status = world.shutter_status
-        label = {"waiting": "큰길 · 노출", "warning": "큰길 · 닫힘 예고",
-                 "blocked": "큰길 · 닫힘 대기", "closed": "큰길 차단"}[status]
         warning = status in ("warning", "blocked")
         blink_time = world.elapsed_play_time if status == "blocked" else world.shutter_seconds_remaining
         beacon_on = (warning and math.ceil(blink_time * 4) % 2 == 0
@@ -2065,8 +2060,7 @@ class Renderer:
                      and not any(wall_blocks(origin, position, wall) for wall in walls))
         beacon = (255, 100, 57) if beacon_on else (73, 42, 34)
         color = TEAL if status == "waiting" else ORANGE
-        self.draw_control_box(position, label if show_label else None, color, label_width=134,
-                              indicator=beacon if warning else None)
+        self.draw_control_box(position, None, color, indicator=beacon if warning else None)
         if beacon_on:
             # The bulb emits light even when the player's flashlight points elsewhere.
             x, y = self.project(*position)
@@ -2167,31 +2161,6 @@ class Renderer:
                 rectangle(x + left, y + bottom, width, height, dim_color(color) if dimmed else color)
 
         self.draw_lit_upright(position, x, y, (x - 18, y, 37, 29), draw)
-
-    def draw_warehouse_guides(self, origin, walls, near_fork):
-        # Stamp the directions onto their own lanes, before drawing actors and walls.
-        marks = [((3745, 2075), (182, 202, 199), False)]
-        if near_fork:
-            marks.extend((((3918, 2075), ORANGE, False), ((3950, 2075), ORANGE, False),
-                          ((3885, 2120), WAREHOUSE_DIRT_MARK, True), ((3885, 2149), WAREHOUSE_DIRT_MARK, True)))
-        for position, color, north in marks:
-            if (math.dist(origin, position) > WAREHOUSE_FORK_HINT_DISTANCE
-                    or any(wall_blocks(origin, position, wall) for wall in walls)):
-                continue
-            if north:
-                offsets = ((-11, -13), (0, -3), (11, -13), (11, -4), (0, 10), (-11, -4))
-                indices = (0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4)
-            else:
-                offsets = ((-13, -4), (1, -4), (1, -10), (16, 0), (1, 10), (1, 4), (-13, 4))
-                indices = (0, 1, 5, 0, 5, 6, 2, 3, 4)
-            points = [self.project(position[0] + dx, position[1] + dy) for dx, dy in offsets]
-            rgba = p.SDL_Color(*color, 255)
-            vertices = (p.SDL_Vertex * len(points))(*(
-                p.SDL_Vertex(p.SDL_FPoint(x, WINDOW_HEIGHT - 1 - y), rgba, p.SDL_FPoint(0, 0)) for x, y in points
-            ))
-            triangles = (ctypes.c_int * len(indices))(*indices)
-            if p.SDL_RenderGeometry(p.renderer, None, vertices, len(vertices), triangles, len(indices)) != 0:
-                raise RuntimeError(f"Warehouse guide geometry failed: {p.SDL_GetError()!r}")
 
     def draw_warehouse_fork_signal(self, position, signal):
         x, y = self.project(*position)
@@ -2480,8 +2449,6 @@ class Renderer:
         if not truck_lights_only and not courier_in_truck:
             self.draw_ground_light(beam, beam_outline, BEAM_GROUND_EDGE, BEAM_GROUND_FALLOFF, feathered=True)
         self.draw_streetlight_pools(lamps, lamp_outlines)
-        if one_way and delivery.result == "playing":
-            self.draw_warehouse_guides(origin, walls, near_warehouse_fork)
         bridge = delivery.bridge_puzzle if delivery is not None else None
         defeated = delivery is not None and delivery.result == "defeated"
         if bridge is not None:
@@ -2598,13 +2565,13 @@ class Renderer:
                 if actor == delivery.cabinet_position:
                     self.draw_supply_cabinet(actor, opened=delivery.cabinet_open)
                 elif one_way and actor == signal:
-                    self.draw_one_way_shutter_signal(actor, delivery, origin, walls, show_label=not near_warehouse_fork)
+                    self.draw_one_way_shutter_signal(actor, delivery, origin, walls)
                 elif one_way and actor == WAREHOUSE_FORK_SIGNAL:
                     self.draw_warehouse_fork_signal(actor, delivery.generator_signal)
                 elif one_way and actor == delivery.generator_position:
                     self.draw_warehouse_generator(actor, delivery.generator_signal)
                 elif one_way and actor == delivery.pry_position:
-                    self.draw_control_box(actor, None if near_warehouse_fork else "샛문 · 개방 소음", ORANGE, label_width=134,
+                    self.draw_control_box(actor, None, ORANGE,
                                           outline=active_device_outline if delivery.has_crowbar else None)
                 elif actor == delivery.shutter_position:
                     self.draw_shutter_control(actor, closed=delivery.shutter_closed,
@@ -2727,9 +2694,6 @@ class Renderer:
                 label = "방망이 줍기" if world.unarmed else "예비 방망이 챙기기"
         elif world.nearby_bottle is not None:
             key, label = "F", "빈 병 줍기"
-        elif (getattr(world, "one_way", False) is True and world.parcel == "carrying"
-              and math.dist((world.player.x, world.player.y), world.shelter_listen_point) <= INTERACTION_RANGE):
-            key, label = ("Ctrl / Q", "잠행 / 병으로 유인") if world.has_bottle else ("Ctrl", "발소리 지나가면 잠행")
         else:
             return
         head_y = foot_y + self.player_visual.metadata["display_height"] * self.player_visual.display_scale

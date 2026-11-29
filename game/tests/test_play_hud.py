@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from delivery import DeliveryWorld, INTERACTION_RANGE
+from one_way import OneWayWorld
 import play_hud
 
 
@@ -33,6 +34,29 @@ class PlayHUDTests(unittest.TestCase):
         self.hud._objective.assert_called_once_with(self.world)
         prompt.assert_not_called()
         text.assert_not_called()
+
+    def test_one_way_hud_keeps_objective_without_automatic_route_advice(self):
+        world = OneWayWorld()
+        self.assertTrue(world.skip_route_sequence())
+        self.assertTrue(world.interact())
+        shutter_x, shutter_y = world.timed_shutter_position
+
+        for status, position, has_crowbar in (
+            ("warning", (shutter_x - 60, shutter_y), False),
+            ("blocked", (shutter_x - 60, shutter_y), False),
+            ("closed", (shutter_x - 60, shutter_y), False),
+            ("closed", world.pry_position, False),
+            ("closed", world.pry_position, True),
+        ):
+            with self.subTest(status=status, position=position, has_crowbar=has_crowbar):
+                world.shutter_status = status
+                world.player.x, world.player.y = position
+                world.has_crowbar = has_crowbar
+                self.hud.draw(world, self.light, world.next_stop, focused=True, alarm=False)
+
+        self.hud._notice.assert_not_called()
+        self.hud._objective.assert_called_with(world)
+        self.hud._vitals.assert_called_with(world)
 
     def test_health_bar_and_label_follow_actual_health_fraction(self):
         for hp, label, width in ((3, "100%", 180), (2, "67%", 120), (1, "33%", 60), (0, "0%", 0)):
