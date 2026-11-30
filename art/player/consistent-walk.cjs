@@ -5,6 +5,8 @@ const path = require('node:path')
 const sharp = require('sharp')
 const config = require('./consistent-rig.json')
 const {removeParcel} = require('./empty-hands.cjs')
+const {drawCrowbar} = require('./crowbar.cjs')
+const combatRigs = require('./r2c8-rigs.json')
 
 const size = config.cellSize
 const root = path.resolve(__dirname, '../..')
@@ -145,6 +147,26 @@ function drawBat(target, source, rotation, drop) {
   segment(target, source, pivot, axisEnd, grip, tip)
 }
 
+function carryCrowbarAxis(facing, pixels, rotation) {
+  const pivot = rotation?.pivot ?? combatRigs[facing]?.grip ?? [29, 52]
+  const grip = rotation?.targetPivot ?? pivot
+  let tip = rotation?.axisEnd
+  if (!tip) {
+    const samples = []
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (pixels[(y * size + x) * 4 + 3]) samples.push({x, y, distance: (x - pivot[0]) ** 2 + (y - pivot[1]) ** 2})
+    }
+    const end = samples.sort((a, b) => b.distance - a.distance).slice(0, 5)
+    tip = [end.reduce((sum, p) => sum + p.x, 0) / end.length, end.reduce((sum, p) => sum + p.y, 0) / end.length]
+  }
+  // Tilt the far hand's tool out from behind the left-facing thigh.
+  const angle = ((rotation?.degrees ?? 0) + (facing === 'left' ? 24 : 0)) * Math.PI / 180
+  const scale = rotation?.lengthScale ?? 1
+  const dx = (tip[0] - pivot[0]) * scale, dy = (tip[1] - pivot[1]) * scale
+  return [grip, [grip[0] + Math.cos(angle) * dx - Math.sin(angle) * dy,
+    grip[1] + Math.sin(angle) * dx + Math.cos(angle) * dy]]
+}
+
 function applyLegFacet(pixels, facet, allowedPixels) {
   const color = [0, 2, 4].map(offset => parseInt(facet.to.slice(offset, offset + 2), 16))
   for (let y = facet.y[0]; y <= facet.y[1]; y++) for (let x = facet.x[0]; x <= facet.x[1]; x++) {
@@ -255,7 +277,7 @@ function packPoses(poses, height) {
   return atlas
 }
 
-async function bake(facing, {renderOnly = false, overrides, gait, empty = false, unarmed = false} = {}) {
+async function bake(facing, {renderOnly = false, overrides, gait, empty = false, unarmed = false, crowbar = false} = {}) {
   const approved = config.facings[facing]
   if (!approved) throw new Error(`No approved rig for ${facing}`)
   const rig = overrides ? {...approved, ...overrides} : approved
@@ -263,7 +285,7 @@ async function bake(facing, {renderOnly = false, overrides, gait, empty = false,
   const source = await sharp(path.join(__dirname, config.master))
     .extract({left, top, width, height}).ensureAlpha().raw().toBuffer()
   const originalBat = cut(source, rig.batMask)
-  const barrel = unarmed && unarmedBarrels[facing]
+  const barrel = (unarmed || crowbar) && unarmedBarrels[facing]
   if (barrel) {
     const [left, top, right, bottom] = barrel
     for (let y = top; y < bottom; y++) {
@@ -293,6 +315,13 @@ async function bake(facing, {renderOnly = false, overrides, gait, empty = false,
   const farLeg = rig.nearLeg === 'right' ? 'left' : 'right'
   const batBehindLegs = rig.walkBatBehindLegs ?? rig.batBehindLegs
   const carryRotation = rig.carryBatDegrees === undefined ? rig.batRotation : {...rig.batRotation, degrees: rig.carryBatDegrees}
+  const crowbarAxis = crowbar ? carryCrowbarAxis(facing, parts.bat, carryRotation) : null
+  const drawHeldWeapon = (target, drop) => {
+    if (crowbar) {
+      const [grip, tip] = crowbarAxis.map(([x, y]) => [x, y + drop])
+      drawCrowbar(target, size, grip, tip)
+    } else if (!unarmed) drawBat(target, parts.bat, carryRotation, drop)
+  }
   const heldHand = rig.hipOutline ? cut(source, rig.bodyKeepMask) : null
   const fragment = outlineFragments[facing]
   for (let frame = 0; frame < 8; frame++) {
@@ -315,7 +344,7 @@ async function bake(facing, {renderOnly = false, overrides, gait, empty = false,
       Math.max(rig.legs.right.hip[1], rig.legs.left.hip[1]) + 5 + drop] : null
     const legCoverage = hipBand ? Buffer.alloc(source.length) : null
     const uprightBat = Buffer.alloc(source.length)
-    if (!unarmed) drawBat(uprightBat, parts.bat, carryRotation, drop)
+    drawHeldWeapon(uprightBat, drop)
     const batPixels = lean ? Buffer.alloc(source.length) : uprightBat
     if (lean) paint(batPixels, uprightBat, unlean)
     if (batBehindLegs) translate(pixels, batPixels, 0, 0)
@@ -361,8 +390,8 @@ async function bake(facing, {renderOnly = false, overrides, gait, empty = false,
   }
   if (gait) return {pixels: packPoses(poses, size * 2), joints: poseJoints, facing: rig.worldFacing}
   let idle = source
-  if (rig.batRotation || unarmed) {
-    if (rig.batBehindLegs && !unarmed) {
+  if (rig.batRotation || unarmed || crowbar) {
+    if (rig.batBehindLegs && !unarmed && !crowbar) {
       const foreground = Buffer.from(source)
       for (let offset = 0; offset < foreground.length; offset += 4) {
         if (originalBat[offset + 3] && !heldHand?.[offset + 3]) foreground.fill(0, offset, offset + 4)
@@ -381,17 +410,22 @@ async function bake(facing, {renderOnly = false, overrides, gait, empty = false,
       idle = Buffer.from(source)
       for (let offset = 0; offset < idle.length; offset += 4) {
         const pixel = offset / 4
-        const keepHand = unarmed && maskContains(source, pixel % size, Math.floor(pixel / size), rig.bodyKeepMask)
+        const keepHand = (unarmed || crowbar) && maskContains(source, pixel % size, Math.floor(pixel / size), rig.bodyKeepMask)
         if (originalBat[offset + 3] && !heldHand?.[offset + 3] && !keepHand) {
           uncovered.copy(idle, offset, offset, offset + 4)
         }
       }
-      if (!unarmed) drawBat(idle, parts.bat, carryRotation, 0)
+      if (crowbar && rig.batBehindLegs) {
+        const rear = Buffer.alloc(idle.length)
+        drawHeldWeapon(rear, 0)
+        translate(rear, idle, 0, 0)
+        idle = rear
+      } else drawHeldWeapon(idle, 0)
       translate(idle, parts.body, 0, 0)
     }
     if (rig.legFacet) applyLegFacet(idle, rig.legFacet, parts[rig.legFacet.side].thigh)
   }
-  if (unarmed && empty) removeParcel(facing, idle, size)
+  if ((unarmed || crowbar) && empty) removeParcel(facing, idle, size)
   // Armed views retain the approved idle outside the restored bat footprint.
   poses.push(idle)
   const atlas = packPoses(poses, size * 3)

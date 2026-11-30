@@ -111,14 +111,14 @@ function head(sprite, idle, [dx, dy, tilt]) {
     }
   }
 }
-function redrawRestGrip(sprite, pose) {
+function redrawRestGrip(sprite, pose, weaponDraw = weapon) {
   for (let y = 55; y <= 80; y++) {
     sprite.fill(0, (y * size + 32) * 4, (y * size + 42) * 4)
   }
-  weapon(sprite, pose.grip, pose.tip)
+  weaponDraw(sprite, pose.grip, pose.tip)
   fist(sprite, pose.grip)
 }
-function drawUpper(sprite, pose, idle, empty, unarmed = false) {
+function drawUpper(sprite, pose, idle, empty, unarmed = false, weaponDraw = weapon) {
   const {torso, chest, belt, pack, shoulder, grip, tip, carry} = pose
   backpack(sprite, pack)
   limb(sprite, pose.left, [4.3,3.9,3], shade, facet)
@@ -141,23 +141,23 @@ function drawUpper(sprite, pose, idle, empty, unarmed = false) {
   local(sprite, outline, shoulder, [[-4,-2],[-2,-4],[3,-3],[5,-1],[3,2],[-3,2]])
   local(sprite, 'ef770b', shoulder, [[-3,-2],[-2,-3],[2,-2],[3,-1],[2,0],[-3,0]])
   local(sprite, 'a54816', shoulder, [[-3,0],[3,0],[2,1],[-2,1]])
-  if (!pose.weaponBehind && !unarmed) weapon(sprite, grip, tip)
+  if (!pose.weaponBehind && !unarmed) weaponDraw(sprite, grip, tip)
   fist(sprite, grip)
   head(sprite, idle, pose.head)
 }
-function drawPose(pose, idle, empty, unarmed = false) {
+function drawPose(pose, idle, empty, unarmed = false, weaponDraw = weapon) {
   if (pose.rest) {
     const sprite = Buffer.from(idle)
-    if (!unarmed) redrawRestGrip(sprite, pose)
+    if (!unarmed) redrawRestGrip(sprite, pose, weaponDraw)
     return sprite
   }
   const sprite = Buffer.alloc(size * size * 4)
-  if (pose.weaponBehind && !unarmed) weapon(sprite, pose.grip, pose.tip)
+  if (pose.weaponBehind && !unarmed) weaponDraw(sprite, pose.grip, pose.tip)
   for (const i of [1, 0]) {
     limb(sprite, pose.legs[i], i ? [4.5,4,3.5] : [5.5,4.5,4], i ? shade : cloth, i ? cloth : facet)
     boot(sprite, idle, pose.feet[i], i === 1)
   }
-  drawUpper(sprite, pose, idle, empty, unarmed)
+  drawUpper(sprite, pose, idle, empty, unarmed, weaponDraw)
   return sprite
 }
 function grid(cells, columns) {
@@ -195,11 +195,11 @@ function walkingCell(atlas, phase) {
   return cell
 }
 
-async function buildMovingFullSwing({empty = false} = {}) {
+async function buildMovingFullSwing({empty = false, weaponDraw = weapon, weaponWalk = null} = {}) {
   const partsPath = path.join(__dirname, 'consistent-parts/front-right')
   const read = file => sharp(file).ensureAlpha().raw().toBuffer()
-  const original = await read(walkPath)
-  const atlas = empty ? removeWalkParcels('front_right', original, walk.bodyDrop) : original
+  const original = weaponWalk ?? await read(walkPath)
+  const atlas = empty && !weaponWalk ? removeWalkParcels('front_right', original, walk.bodyDrop) : original
   const idle = walkingCell(atlas, 8)
   const restBody = Buffer.alloc(idle.length)
   overlay(restBody, await read(path.join(partsPath, 'body.png')), 80, 8, 8)
@@ -221,10 +221,10 @@ async function buildMovingFullSwing({empty = false} = {}) {
   const cells = [], upperLayers = [], legLayers = []
   for (const pose of Object.values(poses)) {
     const rear = Buffer.alloc(idle.length)
-    if (pose.weaponBehind) weapon(rear, pose.grip, pose.tip)
+    if (pose.weaponBehind) weaponDraw(rear, pose.grip, pose.tip)
     const upper = pose.rest ? Buffer.from(restBody) : Buffer.alloc(idle.length)
-    if (pose.rest) redrawRestGrip(upper, pose)
-    else drawUpper(upper, pose, idle, empty)
+    if (pose.rest) redrawRestGrip(upper, pose, weaponDraw)
+    else drawUpper(upper, pose, idle, empty, false, weaponDraw)
     upperLayers.push({rear, upper})
 
     for (const [phase, drop] of walk.bodyDrop.entries()) {
@@ -247,9 +247,9 @@ async function buildMovingFullSwing({empty = false} = {}) {
   return {cells, upperLayers, gait, legLayers, ...grid(cells, 8)}
 }
 
-function holds(pose, sprite) {
+function holds(pose, sprite, weaponDraw) {
   const bat = Buffer.alloc(sprite.length), hand = Buffer.alloc(sprite.length)
-  weapon(bat, pose.grip, pose.tip)
+  weaponDraw(bat, pose.grip, pose.tip)
   fist(hand, pose.grip)
   // The same native grip is inside both layers, and a hand pixel survives compositing.
   const [x, y] = pose.grip
@@ -271,11 +271,13 @@ function holds(pose, sprite) {
   return {right, left}
 }
 
-async function buildStationaryCells(poses, columns, {empty = false, unarmedWalk = null} = {}) {
-  const idle = unarmedWalk ? walkingCell(unarmedWalk, 8) : await loadIdle()
-  if (empty && !unarmedWalk) removeParcel('front_right', idle, size, 8, 8)
-  const cells = poses.map(pose => pose ? drawPose(pose, idle, empty, Boolean(unarmedWalk)) : idle)
-  const contacts = poses.flatMap((pose, index) => pose ? [holds(pose, cells[index])] : [])
+async function buildStationaryCells(poses, columns,
+  {empty = false, unarmedWalk = null, weaponDraw = weapon, weaponWalk = null} = {}) {
+  const walkAtlas = unarmedWalk ?? weaponWalk
+  const idle = walkAtlas ? walkingCell(walkAtlas, 8) : await loadIdle()
+  if (empty && !walkAtlas) removeParcel('front_right', idle, size, 8, 8)
+  const cells = poses.map(pose => pose ? drawPose(pose, idle, empty, Boolean(unarmedWalk), weaponDraw) : idle)
+  const contacts = poses.flatMap((pose, index) => pose ? [holds(pose, cells[index], weaponDraw)] : [])
   return {cells, contacts, ...grid(cells, columns)}
 }
 

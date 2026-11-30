@@ -3,6 +3,7 @@ const path = require('node:path'), sharp = require('sharp')
 const {drawLeg, joints, prepareWalkMirror, renderWalkAtlas, shiftWalkJoints} = require('./consistent-walk.cjs')
 const {shiftWeight} = require('../attack-weight.cjs')
 const {removeParcel, removeWalkParcels} = require('./empty-hands.cjs')
+const {drawCrowbar} = require('./crowbar.cjs')
 const ap8 = require('./r2ap8-motion.json')
 const horizontal = require('./swing-studies/r10-horizontal-swing.json')
 const settings = require('./r2c8-rigs.json'), walk = require('./consistent-rig.json')
@@ -82,7 +83,7 @@ function twelvePoses(model,rig,pivot,axisEnd,tuning) {
 }
 async function png(b,w,h,file,scale=1) {await sharp(b,{raw:{width:w,height:h,channels:4}}).resize(w*scale,h*scale,{kernel:'nearest'}).png().toFile(file)}
 function atlas(cells,cols) {const width=cols*96,height=Math.ceil(cells.length/cols)*96,b=Buffer.alloc(width*height*4);for(let f=0;f<cells.length;f++)for(let y=0;y<96;y++)cells[f].copy(b,((Math.floor(f/cols)*96+y)*width+f%cols*96)*4,y*384,(y+1)*384);return{b,width,height}}
-async function build(facing, walkAtlas, {empty = false, horizontalSwing = false, unarmed = false} = {}) {
+async function build(facing, walkAtlas, {empty = false, horizontalSwing = false, unarmed = false, crowbar = false} = {}) {
   const model=settings[facing],rig=rigs[facing],slug=facing.replaceAll('_','-'),[left,top,width,height]=rig.sourceCell;
   const tuning = ap8[facing]
   const src=await sharp(path.join(__dirname,'style-studies/eight-direction-consistency/turnaround-idle-64-v3.png')).extract({left,top,width,height}).ensureAlpha().raw().toBuffer(),r1=walkAtlas ?? await sharp(path.join(root,`game/assets/player/r1-consistent-${slug}-20261105.png`)).ensureAlpha().raw().toBuffer();
@@ -101,6 +102,13 @@ async function build(facing, walkAtlas, {empty = false, horizontalSwing = false,
   for (const run of tuning.batFragments || []) clearRun(bat, run, 80)
   let maxY=-1,tipXs=[];for(let y=0;y<80;y++)for(let x=0;x<80;x++)if(bat[(y*80+x)*4+3]){if(y>maxY){maxY=y;tipXs=[]}if(y===maxY)tipXs.push(x)}
   const pivot=donorRig.batRotation?.pivot||model.grip,axisEnd=donorRig.batRotation?.axisEnd||[tipXs.reduce((s,x)=>s+x,0)/tipXs.length,maxY];
+  const drawWeapon = (pixels, grip, tip) => {
+    if (crowbar) drawCrowbar(pixels, size, grip.map(value => value + 8), tip.map(value => value + 8))
+    else if (!unarmed) {
+      segment(pixels, bat, pivot, axisEnd, grip, tip)
+      ink(pixels)
+    }
+  }
   for(const side of['right','left']){legParts[side]={};for(const name of['thigh','shin','boot'])legParts[side][name]=await sharp(path.join(__dirname,'consistent-parts',slug,`${side}-${name}.png`)).ensureAlpha().raw().toBuffer()}
   if(rig.legFacet)for(const name of['thigh','shin']){const b=legParts[rig.legFacet.side][name],f=rig.legFacet,to=[0,2,4].map(n=>parseInt(f.to.slice(n,n+2),16));for(let y=f.y[0];y<=f.y[1];y++)for(let x=f.x[0];x<=f.x[1];x++){const p=(y*80+x)*4;if(b[p+3]&&b.subarray(p,p+3).toString('hex')===f.from)b.set(to,p)}}
   const upper=Buffer.from(bodyRaw),armMask=Buffer.alloc(src.length);if(model.removeArm!==false)for(let y=0;y<80;y++)for(let x=0;x<80;x++){const p=(y*80+x)*4,extraFore=contains(x,y,model.fore.mask)&&model.removeForeColors?.includes(src.subarray(p,p+3).toString('hex'));if(parts.upper[p+3]||parts.fore[p+3]||(src[p+3]&&(contains(x,y,model.hand.removeMask||model.hand.mask)||extraFore)))armMask[p+3]=255}
@@ -112,18 +120,19 @@ async function build(facing, walkAtlas, {empty = false, horizontalSwing = false,
   const oldWeapon=Buffer.alloc(96*96*4);if(rig.batRotation){const r=rig.batRotation,g=r.targetPivot||r.pivot,angle=r.degrees*Math.PI/180,dx=(axisEnd[0]-r.pivot[0])*(r.lengthScale||1),dy=(axisEnd[1]-r.pivot[1])*(r.lengthScale||1);segment(oldWeapon,bat,r.pivot,axisEnd,g,[g[0]+Math.cos(angle)*dx-Math.sin(angle)*dy,g[1]+Math.sin(angle)*dx+Math.cos(angle)*dy])}else paint(oldWeapon,originalBat,(x,y)=>[x,y]);
   const restingLegs=Buffer.alloc(96*96*4),far=rig.nearLeg==='right'?'left':'right',hipBand=rig.hipOutline?[Math.min(rig.legs.right.hip[1],rig.legs.left.hip[1])-2,Math.max(rig.legs.right.hip[1],rig.legs.left.hip[1])+5]:null;
   for(const side of[far,rig.nearLeg])over(restingLegs,drawLeg(rig,legParts,side,{...rig.legs[side],pitch:0},hipBand),80,80,8,8);
-  const frames = !empty || unarmed ? r1 : horizontalSwing
+  const frames = !empty || unarmed || crowbar ? r1 : horizontalSwing
     ? await sharp(path.join(root, `game/assets/player/r1-consistent-${slug}-20261105-empty.png`)).ensureAlpha().raw().toBuffer()
     : removeWalkParcels(facing, r1, walk.bodyDrop)
   const idle = padded(frames, 8)
   // Extract the attack torso from the original idle so the carry change stays out of the swing.
-  const attackIdle = unarmed || rig.carryBatDegrees === undefined ? idle : padded(await renderWalkAtlas(facing, {carryBatDegrees: undefined}), 8)
-  if (empty && attackIdle !== idle) removeParcel(facing, attackIdle, 96, 8, 8)
-  const staticBody=Buffer.from(attackIdle);for(let y=0;y<80;y++)for(let x=0;x<80;x++){const p=(y*80+x)*4,q=((y+8)*96+x+8)*4,isBat=!unarmed&&oldWeapon[q+3];if(armMask[p+3]||isBat){if(armMask[p+3]&&core(x,y))staticBody.set([50,54,72,255],q);else if(y>=Math.min(rig.legs.right.hip[1],rig.legs.left.hip[1]))restingLegs.copy(staticBody,q,q,q+4);else staticBody.fill(0,q,q+4)}}
+  const attackIdle = crowbar ? padded(await renderWalkAtlas(facing, undefined, {empty, unarmed: true}), 8)
+    : unarmed || rig.carryBatDegrees === undefined ? idle : padded(await renderWalkAtlas(facing, {carryBatDegrees: undefined}), 8)
+  if (empty && attackIdle !== idle && !crowbar) removeParcel(facing, attackIdle, 96, 8, 8)
+  const staticBody=Buffer.from(attackIdle);for(let y=0;y<80;y++)for(let x=0;x<80;x++){const p=(y*80+x)*4,q=((y+8)*96+x+8)*4,isBat=!unarmed&&!crowbar&&oldWeapon[q+3];if(armMask[p+3]||isBat){if(armMask[p+3]&&core(x,y))staticBody.set([50,54,72,255],q);else if(y>=Math.min(rig.legs.right.hip[1],rig.legs.left.hip[1]))restingLegs.copy(staticBody,q,q,q+4);else staticBody.fill(0,q,q+4)}}
   const shoulder = model.shoulder.map((value, i) => value + (tuning.shoulderOffset?.[i] || 0))
   if (horizontalSwing) {
     if (tuning.bodyFragment) clearRun(staticBody, tuning.bodyFragment)
-    return drawHorizontalSwing({facing, rig, model: {...model, shoulder}, parts, bat, pivot, axisEnd,
+    return drawHorizontalSwing({facing, rig, model: {...model, shoulder}, parts, drawWeapon, pivot, axisEnd,
       idle, staticBody, headCell, gearCell, unarmed})
   }
   const stationary = [], moving = [], layers = []
@@ -149,8 +158,7 @@ async function build(facing, walkAtlas, {empty = false, horizontalSwing = false,
     rotate(arm, parts.hand, model.hand.anchor, wrist, pose.handAngle)
     ink(arm)
     const end = grip.map((value, axis) => value + pose.dir[axis] * model.length)
-    segment(weapon, bat, pivot, axisEnd, grip, end)
-    ink(weapon)
+    drawWeapon(weapon, grip, end)
     const lean = (part, drop = 0) => shiftWeight(part, size, 8 + drop, weight, 53, 63)
     const torso = lean(upperCell), head = lean(headCell), gear = Buffer.alloc(arm.length)
     // Keep the visible left hand and parcel together through the body lean.
@@ -232,7 +240,7 @@ function swingBone(pixels, a, b, radius, color) {
   }
 }
 
-function drawHorizontalSwing({facing, rig, model, parts, bat, pivot, axisEnd, idle, staticBody, headCell, gearCell, unarmed}) {
+function drawHorizontalSwing({facing, rig, model, parts, drawWeapon, pivot, axisEnd, idle, staticBody, headCell, gearCell, unarmed}) {
   const direction = horizontal[facing]
   const angles = [-229, -194, -156, -101, -48, 0, 20, 46, 93, 138]
   const target = (grip, relativeAngle) => {
@@ -277,10 +285,7 @@ function drawHorizontalSwing({facing, rig, model, parts, bat, pivot, axisEnd, id
     rotate(arm, parts.hand, model.hand.anchor, wrist, pose.handAngle)
     ink(arm)
     const tip = grip.map((value, axis) => value + pose.dir[axis] * model.length)
-    if (!unarmed) {
-      segment(weapon, bat, pivot, axisEnd, grip, tip)
-      ink(weapon)
-    }
+    drawWeapon(weapon, grip, tip)
 
     const stand = Buffer.alloc(idle.length)
     const hiddenRecovery = model.far && facing !== 'front_left' && (index === 11 || index === 12)

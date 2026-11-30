@@ -14,45 +14,54 @@ function armed(pose, right, grip, angle) {
   return {...pose, shoulder: right[0], right, grip, tip}
 }
 
-const load = armed({...original[1], head: [-2,3,0]}, [[36,43],[27,51],[30,48]], [32,47], 161)
-const coil = armed({...original[2], head: [-1,3,0]}, [[38,42],[28,50],[31,45]], [34,44], 196)
-const lead = armed({...original[3], head: [-1,2,0]}, [[41,41],[34,49],[40,46]], [42,43], 228)
-const drive = armed({...original[3], head: [-1,0,0]}, [[43,40],[49,49],[58,45]], [61,44], 287)
+const load = armed({...original[1], head: [-4,3,-1], pack: [32,42]},
+  [[35,43],[28,51],[27,45]], [29,43], 158)
+const coil = armed({...original[2], head: [-3,3,-1], pack: [34,41]},
+  [[37,42],[29,50],[28,43]], [30,41], 194)
+const lead = armed({
+  ...original[3], head: [-1,2,0],
+  legs: [[[47,56],[43,66],[46,74]],[[54,55],[57,64],[56,73]]]
+}, [[40,41],[32,49],[36,42]], [38,40], 229)
+const drive = armed({
+  ...original[3], head: [1,1,0], pack: [39,40],
+  legs: [[[49,56],[48,65],[46,74]],[[55,55],[59,64],[56,73]]]
+}, [[43,40],[47,50],[53,43]], [56,41], 284)
 const release = armed({
   ...original[4],
-  head: [4,0,1],
-  torso: [[39,44],[44,38],[49,35],[55,35],[58,39],[59,45],[60,51],[56,57],[50,60],[44,57]]
-}, [[45,39],[54,47],[59,44]], [62,42], 334)
-const contact = {
+  head: [4,0,1], pack: [40,41],
+  torso: [[38,45],[43,39],[49,35],[56,35],[61,39],[63,45],[62,51],[57,57],[51,60],[44,57]],
+  chest: [[45,39],[51,37],[58,38],[60,44],[57,50],[47,53],[42,48]],
+  legs: [[[51,57],[50,65],[46,74]],[[56,56],[60,64],[56,73]]]
+}, [[45,39],[54,47],[60,43]], [63,41], 334)
+const contact = armed({
   ...original[4],
-  head: [7,1,1], pack: [43,42], shoulder: [47,39],
-  torso: [[40,44],[46,38],[51,35],[57,36],[61,41],[62,46],[62,51],[58,57],[52,60],[45,57]],
-  chest: [[46,39],[52,37],[58,39],[60,45],[58,51],[48,54],[43,48]],
-  belt: [[44,54],[51,56],[61,52],[60,56],[54,61],[45,58]],
-  legs: [[[52,58],[51,66],[46,74]],[[57,57],[62,64],[56,73]]],
-  right: [[47,39],[54,44],[58,40]], grip: [61,39], tip: [78,49],
-  left: [[55,42],[59,48],[61,54]], parcel: [55,50], carry: [61,56]
-}
+  head: [6,1,1], pack: [42,42],
+  torso: [[40,45],[46,39],[52,36],[58,36],[63,40],[65,46],[64,51],[59,57],[53,60],[46,58]],
+  chest: [[47,40],[53,38],[60,39],[62,45],[58,51],[48,54],[43,49]],
+  belt: [[45,54],[52,56],[62,52],[61,56],[54,61],[46,59]],
+  legs: [[[52,58],[51,66],[46,74]],[[58,57],[62,64],[56,73]]],
+  left: [[56,42],[60,48],[62,54]], parcel: [56,51], carry: [62,57]
+}, [[48,40],[56,45],[62,42]], [65,41], 29)
 const pass = armed({
   ...original[5],
-  head: [5,2,1],
-  legs: [[[49,59],[48,66],[46,74]],[[55,58],[60,65],[56,73]]]
-}, [[45,41],[52,48],[57,47]], [60,46], 48)
+  head: [6,2,1], pack: [42,44],
+  legs: [[[51,59],[48,66],[46,74]],[[56,58],[60,65],[56,73]]]
+}, [[46,41],[55,46],[62,45]], [65,46], 50)
 const cross = armed({
   ...original[5],
-  head: [3,3,1]
-}, [[44,42],[52,47],[58,51]], [61,53], 79)
-const across = armed({...original[6], head: [1,4,0]}, [[42,43],[47,49],[48,54]], [50,56], 127)
-const finish = armed({...original[7], head: [0,3,0]}, [[40,43],[38,52],[36,49]], [36,47], 176)
-const lower = armed({...original[7], head: [0,2,0]}, [[39,43],[34,50],[35,54]], [37,53], 143)
-const lowerToHip = armed({...original[7], head: [0,1,0]}, [[39,43],[35,51],[37,55]], [39,55], 113)
+  head: [4,3,1]
+}, [[45,42],[54,48],[58,45]], [61,46], 79)
+const across = armed({...original[6], head: [2,4,0]}, [[43,43],[49,50],[49,55]], [50,57], 125)
+const finish = armed({...original[7], head: [1,3,0]}, [[40,43],[38,51],[36,54]], [35,55], 164)
+const lower = armed({...original[7], head: [0,2,0]}, [[39,43],[34,50],[35,55]], [37,56], 137)
+const lowerToHip = armed({...original[7], head: [0,1,0]}, [[39,43],[35,51],[37,55]], [39,56], 107)
 const recoil = armed({
   ...contact,
   head: [5,2,1],
-}, [[45,41],[49,49],[54,45]], [57,44], 24)
-const retract = armed({...original[6], head: [3,3,1]}, [[43,43],[45,51],[49,49]], [52,48], 53)
-const returnToSide = armed({...original[7], head: [1,3,0]}, [[41,43],[39,51],[43,53]], [46,53], 81)
-const settle = armed({...original[7], head: [0,2,0]}, [[39,43],[34,51],[36,54]], [37,56], 107)
+}, [[46,41],[52,49],[57,46]], [60,45], 27)
+const retract = armed({...original[6], head: [3,3,1]}, [[43,43],[45,51],[50,49]], [53,49], 52)
+const returnToSide = armed({...original[7], head: [1,3,0]}, [[41,43],[38,51],[43,53]], [45,55], 80)
+const settle = armed({...original[7], head: [0,2,0]}, [[39,43],[34,51],[36,55]], [38,57], 103)
 const poses = [
   null, load, coil, lead, drive, release, contact,
   pass, cross, across, finish, lower, lowerToHip, null,
@@ -83,6 +92,10 @@ async function bake(file, empty) {
     assert(change > 0 && change < Math.PI / 3, 'swing follows one continuous arc')
   }
   for (const cell of cells) {
+    for (const [row, left, right] of [[80,42,51], [79,52,62]]) {
+      const start = (row * cellSize + left) * 4, end = (row * cellSize + right + 1) * 4
+      assert(cell.subarray(start, end).equals(cells[0].subarray(start, end)), 'planted sole pixels')
+    }
     for (let i = 0; i < cellSize; i++) {
       for (const pixel of [i, cellSize * (cellSize - 1) + i, cellSize * i, cellSize * (i + 1) - 1]) {
         assert.equal(cell[pixel * 4 + 3], 0, 'cell edge clips sprite')
