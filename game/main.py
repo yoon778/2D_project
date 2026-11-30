@@ -1649,11 +1649,10 @@ class Renderer:
         oblique = image is not None and wall.oblique
         low_obstacle = image is not None and texture in LOW_OBSTACLE_TEXTURES
         building = texture in BUILDING_TEXTURES
-        shutter = textured and wall.texture == "parking-shutter"
-        pry_gate = textured and wall is getattr(getattr(self, "delivery", None), "pry_gate", None)
-        long_shutter = (shutter or pry_gate) and wall.depth > wall.width
+        gate_texture = texture == "iron-gate"
+        long_gate = gate_texture and wall.depth > wall.width
         # Tall barriers reuse the source texture's front and cap rows.
-        texture_height = 38 if shutter or pry_gate or texture == "fence" else height
+        texture_height = 38 if gate_texture or texture == "fence" else height
         seam = (image.h - round(texture_height / 2)) / image.h if image is not None else 0.5
         if oblique:
             front, side, roof = house_planes(wall, x, y, ground_scale=ground_scale)
@@ -1730,8 +1729,8 @@ class Renderer:
                     band = side_band * min(1, (end - start) * 2)
                     bounds = (0, 0, band, 1) if edge == "left" else (1 - band, 0, 1, 1)
                     self.draw_wall_plane(image, front, seam, 1, facade_shade, bounds, opacity=opacity)
-                if long_shutter and edge in ("left", "right"):
-                    # The shutter opening follows the alley depth in the current projection.
+                if long_gate and edge in ("left", "right"):
+                    # The gate face follows the alley depth in the current projection.
                     face = quad(x, y, wall.width, height + depth)
                     self.draw_wall_plane(image, face, 0, 1, facade_shade, (0, start, 1, end), opacity=opacity)
                 self.draw_wall_plane(image, roof, 0, seam, roof_shade, roof_bounds, alpha=roof_alpha, mask=mask,

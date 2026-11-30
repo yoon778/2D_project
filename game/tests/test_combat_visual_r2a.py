@@ -18,6 +18,7 @@ from combat_visual import CombatVisual, METADATA_PATH
 from core import Player, Wall, wall_blocks
 from delivery import DeliveryWorld, NeighborhoodWall
 from flashlight import Flashlight, LightField
+from one_way_layout import RETURN_SERVICE_GATE
 import test_visual_input_r1a as input_fixture
 
 
@@ -312,6 +313,26 @@ class CombatSpriteTests(unittest.TestCase):
         self.assertEqual(len(roof_draws), 2)
         for draw in roof_draws:
             self.assertEqual(tuple(draw.kwargs["mask"]), tuple((x, y + wall.height) for x, y in mask))
+
+    def test_tall_service_gate_renders_a_lit_face_with_valid_texture_coordinates(self):
+        gate = RETURN_SERVICE_GATE
+        renderer = main.Renderer.__new__(main.Renderer)
+        renderer.project = lambda x, y: (x - gate.x + 640, (y - gate.y) * main.GROUND_SCALE_Y + 360)
+        renderer.ground_scale = lambda: main.GROUND_SCALE_Y
+        texture = object()
+        renderer.neighborhood_walls = {"iron-gate": SimpleNamespace(h=23, texture=texture)}
+        outline = tuple((point, gate) for point in ((gate.x + 2, gate.y), (gate.x + 12, gate.y),
+                                                    (gate.x, gate.y + 12), (gate.x, gate.y + 62)))
+        with (patch.object(main.p, "renderer", object(), create=True),
+              patch.object(main.p, "SDL_RenderGeometry", return_value=0) as geometry):
+            renderer.wall(gate, (outline,))
+
+        planes = [draw.args[2] for draw in geometry.call_args_list if draw.args[1] is texture]
+        self.assertTrue(planes)
+        for plane in planes:
+            for vertex in plane:
+                self.assertTrue(0 <= vertex.tex_coord.y <= 1, vertex.tex_coord.y)
+        self.assertTrue(any({vertex.tex_coord.x for vertex in plane} == {0, 1} for plane in planes))
 
     def test_shop_perimeter_facades_repeat_only_across_the_lit_span(self):
         world = DeliveryWorld()
