@@ -36,6 +36,7 @@ GENERATOR_WARNING_SECONDS = 1.2
 GENERATOR_BLINK_INTERVAL = 0.2
 GENERATOR_MASK_RADIUS = 170.0
 GENERATOR_FOOTSTEP_FACTOR = 0.35
+_ZOMBIE_HEARING_MULTIPLIER = 1.10
 _SURFACE_FOOTSTEP_FACTORS = {"metal": 1.5, "dirt": 0.5}
 
 
@@ -136,6 +137,9 @@ class OneWayWorld(DeliveryWorld):
             if left <= x < right and bottom <= y < top:
                 return surface
         return "normal"
+
+    def _emit_noise(self, radius, position=None):
+        super()._emit_noise(radius * _ZOMBIE_HEARING_MULTIPLIER, position)
 
     def _footstep_noise_radius(self, radius):
         point = (self.player.x, self.player.y)

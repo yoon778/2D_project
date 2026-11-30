@@ -382,6 +382,23 @@ class OneWayTests(unittest.TestCase):
         world.reset()
         self.assertEqual(world.generator_signal, "idle")
 
+    def test_walking_noise_reaches_further_behind_a_wall(self):
+        world = self.world
+        self.receive_parcel()
+        x, y = (2600, 1100)
+        self.move_to((x, y))
+        world.player.aim_angle = 0
+        near, far = [Zombie(x + 36, y + radius, aim_angle=-math.pi / 2) for radius in (96, 102)]
+        world.zombies = [near, far]
+        world.walls = [Wall(x - 100, y + 40, 200, 8)]
+
+        world.update(.42, 1, 0)
+
+        self.assertEqual(near.state, "investigate")
+        self.assertAlmostEqual(near.target[0], x + 36)
+        self.assertEqual(near.target[1], y)
+        self.assertEqual(far.state, "idle")
+
     def test_generator_masks_only_local_footsteps_and_never_sight(self):
         for phase, offset, wall, expected in (
             (0, -60, True, "investigate"),
@@ -425,14 +442,14 @@ class OneWayTests(unittest.TestCase):
         self.assertEqual(set(centers), {"metal", "dirt"})
         self.assertEqual(world.footstep_surface(world.pickup), "normal")
         for surface, sneak, running, limit in (
-            ("metal", False, False, 135.0),
-            ("metal", True, False, 67.5),
-            ("metal", False, True, 47.25),
-            ("metal", True, True, 23.625),
-            ("dirt", False, False, 45.0),
-            ("dirt", True, False, 22.5),
-            ("dirt", False, True, 15.75),
-            ("dirt", True, True, 7.875),
+            ("metal", False, False, 148.5),
+            ("metal", True, False, 74.25),
+            ("metal", False, True, 51.975),
+            ("metal", True, True, 25.9875),
+            ("dirt", False, False, 49.5),
+            ("dirt", True, False, 24.75),
+            ("dirt", False, True, 17.325),
+            ("dirt", True, True, 8.6625),
         ):
             with self.subTest(surface=surface, sneak=sneak, running=running):
                 world.reset()
