@@ -4,7 +4,7 @@
 
 ## Windows에서 실행
 
-1. [게임 ZIP 다운로드](https://github.com/yoon778/2D_project/archive/refs/heads/planning/first-presentation.zip) 후 압축 풀기
+1. [저장소 ZIP 다운로드](https://github.com/yoon778/2D_project/archive/refs/heads/planning/first-presentation.zip) 후 압축 풀기
 2. [Windows용 Python 3.13](https://www.python.org/downloads/windows/) 설치 시 Python Launcher 포함
 3. 압축을 푼 폴더에서 **`run_game.cmd` 더블클릭**. 첫 실행에서만 가상환경과 필요한 패키지 설치에 인터넷 사용
 
@@ -13,6 +13,13 @@ PowerShell에서 창 모드로 실행할 경우
 ```powershell
 .\run_game.cmd --windowed
 ```
+
+## 최종 검수 자료
+
+- [3차 발표자료](presentation/3차/Dead_Route_3차발표.pptx) · [실제 게임 시연](presentation/3차/Dead_Route_시연.mp4)
+- [Git 감사 보고서](git-audit-report.html) · [개발·검수 기록](plans/weekly-development-log.md)
+
+GitHub에서 감사 보고서의 **Download raw file**을 눌러 HTML을 내려받은 뒤 열면 일별 그래프와 커밋 이력을 볼 수 있습니다. 집계는 게임 검증을 마친 `6a1578f` 기준입니다.
 
 ## 첫 배달
 
@@ -50,5 +57,5 @@ PowerShell에서 창 모드로 실행할 경우
 ## 프로젝트 자료
 
 - [상세 실행과 조작, 리소스 출처](SUBMISSION.md)
-- [기획서](PRD.md) · [개발·검수 기록](plans/weekly-development-log.md) · [발표 자료](presentation/README.md)
+- [기획서](PRD.md) · [발표 자료 모음](presentation/README.md)
 - 제출용 ZIP 생성은 `py -3.13 tools/package_submission.py`. 결과는 `output/submit/Dead_Route.zip`
