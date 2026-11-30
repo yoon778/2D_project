@@ -1,5 +1,6 @@
 """Verify SDL desktop fullscreen, aspect ratio, and scaled pointer events."""
 import ctypes
+import math
 import os
 from pathlib import Path
 import sys
@@ -319,6 +320,59 @@ class FullscreenTests(unittest.TestCase):
         self.assertIn("정비문 전원 · 켜짐", labels)
         self.assertNotIn(world.return_route, paths)
         self.assertFalse(light_reaches_across_the_passage())
+
+    def test_one_way_renderer_tracks_picked_up_and_swapped_weapons(self):
+        display.configure(fullscreen=False)
+        world = OneWayWorld()
+        self.assertTrue(world.skip_route_sequence())
+        renderer = main.Renderer()
+        self.addCleanup(renderer.close)
+        renderer.combat = renderer.delivery = world
+        renderer.player_visual.load_delivery_sprites()
+        renderer.combat_visual.load_empty_hands()
+        renderer.player_visual.load_crowbar_sprites()
+        renderer.combat_visual.load_crowbar_sprites()
+        renderer.load_neighborhood()
+        world.zombies.clear()
+
+        def render():
+            renderer.follow(world.player)
+            aim = (world.player.x + 80, world.player.y - 80)
+            self.render_pixels(lambda: renderer.draw(world.player, world.walls, aim))
+
+        with (patch.object(renderer.player_visual, "draw", wraps=renderer.player_visual.draw) as movement,
+              patch.object(renderer.combat_visual, "draw_attack", wraps=renderer.combat_visual.draw_attack) as attack):
+            render()
+            self.assertEqual(movement.call_args.kwargs, {"empty_handed": True})
+            self.assertTrue(world.interact())
+            world.player.x, world.player.y = world.weapon_pickup
+            self.assertTrue(world.pick_up_weapon())
+            angle = -math.pi / 4
+            world.player.aim_angle = angle
+            for dx, dy, sprinting in ((0, 0, False), (3, -3, False), (7, -7, True)):
+                with self.subTest(sprinting=sprinting, displacement=dx):
+                    renderer.player_visual.update(angle, dx, dy, sprinting=sprinting)
+                    render()
+                    self.assertEqual(movement.call_args.kwargs, {"empty_handed": False, "crowbar": True})
+                    self.assertEqual(renderer.player_visual.sprinting, sprinting)
+
+            renderer.player_visual.update(angle, 0, 0)
+            self.assertTrue(world.start_attack("front_right", stationary_swing=True))
+            world.attack.elapsed = world.attack.hit_time
+            self.assertFalse(world.swap_weapon())
+            render()
+            self.assertTrue(attack.call_args.kwargs["crowbar"])
+            self.assertFalse(attack.call_args.kwargs["empty_handed"])
+            world.update(world.attack.duration)
+            self.assertIsNone(world.attack)
+
+            world.player.x, world.player.y = world.destination
+            self.assertTrue(world.interact())
+            render()
+            self.assertEqual(movement.call_args.kwargs, {"empty_handed": True, "crowbar": True})
+            self.assertTrue(world.swap_weapon())
+            render()
+            self.assertEqual(movement.call_args.kwargs, {"empty_handed": True})
 
     def render_pixels(self, draw, *regions):
         samples = []

@@ -12,6 +12,7 @@ sys.path.insert(0, str(TEST_DIR))
 sys.path.insert(0, str(TEST_DIR.parent))
 
 import main
+import combat_visual
 from combat import Attack, HEAVY_ZOMBIE_APPEARANCE, Zombie
 from combat_visual import CombatVisual, METADATA_PATH
 import test_combat_visual_r2a as combat_fixture
@@ -151,6 +152,28 @@ class AttackWalkSpriteTests(unittest.TestCase):
                                 cell * 96, 0, 96, 96, 100.0, 264.0, 192.0, 192.0)
             attack.elapsed = .66
             self.assertIsNone(self.visual.attack_frame_index(attack))
+
+    def test_crowbar_preloads_stationary_and_caches_only_the_requested_moving_variant(self):
+        visual = self.visual
+        visual.crowbar_images = {}
+        with patch.object(combat_visual, "load_weapon_atlas",
+                          side_effect=lambda path, size, weapon, *, empty=False: Mock(h=size[1])) as load:
+            visual.load_crowbar_sprites()
+            visual.load_crowbar_sprites()
+            self.assertEqual(load.call_count, 14)
+            stationary = SimpleNamespace(facing="back", stationary_swing=True, elapsed=.24, hit_time=.24)
+            self.assertTrue(visual.draw_attack(stationary, 100, 200, crowbar=True, empty_handed=True))
+            visual.crowbar_images["attack_stationary_back", False].clip_draw.assert_called_once_with(
+                576, 0, 96, 96, 100.0, 264.0, 192.0, 192.0)
+            moving = SimpleNamespace(facing="front_right", stationary_swing=True, elapsed=.24, hit_time=.24)
+            for _ in range(2):
+                self.assertTrue(visual.draw_attack(moving, 100, 200, 4, crowbar=True, empty_handed=True))
+            load.assert_called_with(METADATA_PATH.parent / visual.metadata["attack_walk"]["image"],
+                                    [768, 1152], "crowbar", empty=True)
+            self.assertEqual(load.call_count, 15)
+            visual.crowbar_images["attack_walk", True].clip_draw.assert_called_with(
+                288, 672, 96, 96, 100.0, 264.0, 192.0, 192.0)
+            self.assertNotIn(("attack_walk", False), visual.crowbar_images)
 
 
 class AttackWalkInputTests(unittest.TestCase):

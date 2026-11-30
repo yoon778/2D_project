@@ -2482,13 +2482,15 @@ class Renderer:
             self.draw_room_roof(room, roof_beam)
         foot = self.project(*(origin if truck_step is None else truck_step.position))
         pickup_pose = None
-        if pickup_index is not None and not delivery.unarmed:
+        crowbar_equipped = one_way and delivery.crowbar_equipped
+        if pickup_index is not None and not (delivery.unarmed or crowbar_equipped):
             scale = self.player_visual.metadata["display_height"] / 64 * self.player_visual.display_scale
             pickup_pose = (foot, pickup_facing(origin, delivery.contract.truck_door_position), pickup_index, scale)
         combat = getattr(self, "combat", None)
         attack = combat.attack if combat is not None else None
         courier_style = {"empty_handed": delivery.parcel != "carrying"} if delivery is not None else {}
         weapon_style = {"unarmed": True} if delivery is not None and delivery.unarmed else {}
+        crowbar_style = {"crowbar": True} if crowbar_equipped else {}
         bottles = []
         stations = ()
         weapons = ()
@@ -2683,7 +2685,7 @@ class Renderer:
                     continue
                 if truck_step is not None:
                     self.player_visual.draw(*foot, empty_handed=True, pose=(truck_step.facing, truck_step.frame),
-                                            opacity=truck_step.opacity, **weapon_style)
+                                            opacity=truck_step.opacity, **weapon_style, **crowbar_style)
                     continue
                 if pickup_pose is not None:
                     self.truck_visual.draw_pickup(*pickup_pose)
@@ -2692,10 +2694,12 @@ class Renderer:
                     fall_x = player.x - attacker[0].x if attacker else -math.cos(player.aim_angle)
                     progress = 1.0 if defeat_elapsed is None else opening.courier_fall_progress(defeat_elapsed)
                     fall_angle = math.copysign(math.radians(83) * progress, -fall_x)
-                    self.player_visual.draw(*foot, fall_angle=fall_angle, **courier_style, **weapon_style)
+                    self.player_visual.draw(*foot, fall_angle=fall_angle, **courier_style,
+                                            **weapon_style, **crowbar_style)
                 elif combat is None or not self.combat_visual.draw_attack(
-                        combat.attack, *foot, walk_frame_index=self.player_visual.frame_index, **courier_style):
-                    self.player_visual.draw(*foot, **courier_style, **weapon_style)
+                        combat.attack, *foot, walk_frame_index=self.player_visual.frame_index,
+                        **courier_style, **crowbar_style):
+                    self.player_visual.draw(*foot, **courier_style, **weapon_style, **crowbar_style)
                 if not defeated:
                     cross(*foot, TEAL, size=4)
         if delivery is not None:
@@ -2961,6 +2965,9 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
             renderer.combat_visual.display_scale = DELIVERY_CHARACTER_SCALE
             renderer.player_visual.load_delivery_sprites()
             renderer.combat_visual.load_empty_hands()
+            if one_way:
+                renderer.player_visual.load_crowbar_sprites()
+                renderer.combat_visual.load_crowbar_sprites()
             renderer.load_neighborhood()
             if one_way:
                 renderer.follow(world.player)

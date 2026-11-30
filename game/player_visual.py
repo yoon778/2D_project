@@ -28,8 +28,8 @@ def load_empty_atlas(path, canvas_size):
     return load_atlas(path.with_stem(path.stem + "-empty"), canvas_size)
 
 
-def load_unarmed_atlas(path, canvas_size, *, empty=False):
-    suffix = "-unarmed-empty" if empty else "-unarmed"
+def load_weapon_atlas(path, canvas_size, weapon, *, empty=False):
+    suffix = f"-{weapon}-empty" if empty else f"-{weapon}"
     return load_atlas(path.with_stem(path.stem + suffix), canvas_size)
 
 
@@ -50,6 +50,7 @@ class PlayerVisual:
         self.images = {}
         self.empty_images = {}
         self.unarmed_images = {}
+        self.crowbar_images = {}
         self.locomotion = Locomotion()
         self.metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
         sources = {"atlas": self.metadata, **self.metadata.get("sources", {})}
@@ -96,28 +97,35 @@ class PlayerVisual:
                     self.empty_images[key] = load_empty_atlas(path, sprint["canvas_size"])
 
     def load_unarmed_sprites(self):
-        if self.unarmed_images:
+        self._load_weapon_sprites("unarmed", self.unarmed_images)
+
+    def load_crowbar_sprites(self):
+        self._load_weapon_sprites("crowbar", self.crowbar_images)
+
+    def _load_weapon_sprites(self, weapon, images):
+        if images:
             return
         sources = self.metadata["sources"]
         sprint = self.metadata["sprint"]
-        images = {}
+        loaded = {}
         for facing, frames in self.metadata["frames"].items():
             walk_keys = dict.fromkeys(frame["source"] for frame in frames)
             active = {key: sources[key] for key in walk_keys}
             active[f"sprint_{facing}"] = {"image": sprint["images"][facing], "canvas_size": sprint["canvas_size"]}
             for key, source in active.items():
                 path = METADATA_PATH.parent / source["image"]
-                images[key, False] = load_unarmed_atlas(path, source["canvas_size"])
+                loaded[key, False] = load_weapon_atlas(path, source["canvas_size"], weapon)
                 if facing not in PARCEL_OCCLUDED_FACINGS:
-                    images[key, True] = load_unarmed_atlas(path, source["canvas_size"], empty=True)
-        self.unarmed_images.update(images)
+                    loaded[key, True] = load_weapon_atlas(path, source["canvas_size"], weapon, empty=True)
+        images.update(loaded)
 
     @property
     def frame_index(self):
         frames = self.metadata["frames"][self.locomotion.facing]
         return self.locomotion.walk_frame_index(len(frames) - 1)
 
-    def draw(self, foot_x, foot_y, *, empty_handed=False, fall_angle=0.0, pose=None, opacity=1.0, unarmed=False):
+    def draw(self, foot_x, foot_y, *, empty_handed=False, fall_angle=0.0, pose=None, opacity=1.0,
+             unarmed=False, crowbar=False):
         if opacity <= 0:
             return
         facing, index = pose if pose is not None else (self.locomotion.facing, self.frame_index)
@@ -125,13 +133,14 @@ class PlayerVisual:
         frames = self.metadata["frames"][facing]
         frame = frames[index]
         key = f"sprint_{facing}" if sprinting else frame.get("source", "atlas")
-        if unarmed:
-            image = self.unarmed_images.get((key, empty_handed), self.unarmed_images[key, False])
+        if unarmed or crowbar:
+            variants = self.unarmed_images if unarmed else self.crowbar_images
+            image = variants.get((key, empty_handed), variants[key, False])
         else:
             images = self.empty_images if empty_handed and key in self.empty_images else self.images
             image = images[key]
-        # Sprint cells share the walking order, grid and ground pivots.
-        clip = frame["cell_topleft"] if sprinting else frame["clip_topleft"]
+        # The crowbar fits the full cell, but extends outside some bat bounds.
+        clip = frame["cell_topleft"] if sprinting or (crowbar and not unarmed) else frame["clip_topleft"]
         # Keep the idle-based scale for all poses of this facing.
         reference_height = frame.get("scale_reference_height", frames[0]["clip_topleft"][3])
         shown_height = clip[3] * self.metadata["display_height"] / reference_height * self.display_scale
@@ -161,3 +170,4 @@ class PlayerVisual:
         self.images.clear()
         self.empty_images.clear()
         self.unarmed_images.clear()
+        self.crowbar_images.clear()

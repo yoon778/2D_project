@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pico2d.pico2d as p
 
-from player_visual import PARCEL_OCCLUDED_FACINGS, load_atlas, load_empty_atlas, load_unarmed_atlas, sprite_rect
+from player_visual import PARCEL_OCCLUDED_FACINGS, load_atlas, load_empty_atlas, load_weapon_atlas, sprite_rect
 from combat import (ATTACK_HIT_TIME, HEAVY_ZOMBIE_APPEARANCE, ZOMBIE_APPEARANCES,
                     _STATIONARY_SWING_DURATION, _STATIONARY_SWING_HIT_TIME)
 from locomotion import Locomotion, STRIDE_DISTANCE, select_facing
@@ -72,6 +72,7 @@ class CombatVisual:
         self.images = {}
         self.empty_images = {}
         self.unarmed_images = {}
+        self.crowbar_images = {}
         self.reset_zombie_animation()
         try:
             for key, source in self.metadata.items():
@@ -165,24 +166,43 @@ class CombatVisual:
                     METADATA_PATH.parent / source["image"], source["canvas_size"])
 
     def load_unarmed_sprites(self):
-        if self.unarmed_images:
-            return
-        images = {}
-        for key, source in self.metadata.items():
-            if key.startswith("attack_stationary_"):
-                path = METADATA_PATH.parent / source["image"]
-                images[key, False] = load_unarmed_atlas(path, source["canvas_size"])
-                if source["facing"] not in PARCEL_OCCLUDED_FACINGS:
-                    images[key, True] = load_unarmed_atlas(path, source["canvas_size"], empty=True)
-        self.unarmed_images.update(images)
+        self._load_stationary_weapon_sprites("unarmed", self.unarmed_images)
 
-    def _draw(self, source_name, frame, foot_x, foot_y, *, empty_handed=False, unarmed=False):
+    def load_crowbar_sprites(self):
+        self._load_stationary_weapon_sprites("crowbar", self.crowbar_images)
+
+    def _load_stationary_weapon_sprites(self, weapon, images):
+        loaded = {}
+        for key, source in self.metadata.items():
+            if not key.startswith("attack_stationary_"):
+                continue
+            variants = (False,) if source["facing"] in PARCEL_OCCLUDED_FACINGS else (False, True)
+            for empty in variants:
+                if (key, empty) not in images:
+                    loaded[key, empty] = self._load_weapon_image(source, weapon, empty=empty)
+        images.update(loaded)
+
+    @staticmethod
+    def _load_weapon_image(source, weapon, *, empty):
+        path = METADATA_PATH.parent / source["image"]
+        return load_weapon_atlas(path, source["canvas_size"], weapon, empty=empty)
+
+    def _draw(self, source_name, frame, foot_x, foot_y, *, empty_handed=False, unarmed=False, crowbar=False):
+        source = self.metadata[source_name]
         if unarmed:
             image = self.unarmed_images.get((source_name, empty_handed), self.unarmed_images[source_name, False])
+        elif crowbar:
+            # Delivery uses the preloaded stationary cells. Load older attack
+            # sheets individually if a caller requests a moving or legacy swing.
+            empty = empty_handed and source["facing"] not in PARCEL_OCCLUDED_FACINGS
+            key = source_name, empty
+            if key not in self.crowbar_images:
+                self.crowbar_images[key] = self._load_weapon_image(source, "crowbar", empty=empty)
+            image = self.crowbar_images[key]
         else:
             images = self.empty_images if empty_handed and source_name in self.empty_images else self.images
             image = images[source_name]
-        scale = self.metadata[source_name]["scale"] * self.display_scale
+        scale = source["scale"] * self.display_scale
         clip = frame["clip_topleft"]
         left, bottom, width, height = sprite_rect(
             foot_x, foot_y, clip, frame["foot_pivot_topleft"], clip[3] * scale)
@@ -190,7 +210,7 @@ class CombatVisual:
         image.clip_draw(x, image.h - top - h, w, h,
                         left + width / 2, bottom + height / 2, width, height)
 
-    def draw_attack(self, attack, foot_x, foot_y, walk_frame_index=None, *, empty_handed=False):
+    def draw_attack(self, attack, foot_x, foot_y, walk_frame_index=None, *, empty_handed=False, crowbar=False):
         step = self._attack_step(attack, bool(walk_frame_index))
         if step is None:
             return False
@@ -209,6 +229,8 @@ class CombatVisual:
             frame = frame.get("on_hit", frame)
         if unarmed:
             self._draw(source_name, frame, foot_x, foot_y, empty_handed=empty_handed, unarmed=True)
+        elif crowbar:
+            self._draw(source_name, frame, foot_x, foot_y, empty_handed=empty_handed, crowbar=True)
         else:
             self._draw(source_name, frame, foot_x, foot_y, empty_handed=empty_handed)
         return True
@@ -343,3 +365,4 @@ class CombatVisual:
         self.images.clear()
         self.empty_images.clear()
         self.unarmed_images.clear()
+        self.crowbar_images.clear()

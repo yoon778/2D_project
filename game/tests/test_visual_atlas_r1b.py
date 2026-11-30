@@ -276,6 +276,31 @@ class AtlasGeometryTests(unittest.TestCase):
                 self.assertEqual(asdict(visual.locomotion), before_state)
                 self.assertEqual(metadata, before_metadata)
 
+    def test_crowbar_idle_walk_and_sprint_use_full_cells_and_parcel_variants(self):
+        for facing, angle in FACINGS:
+            with self.subTest(facing=facing):
+                visual = self.make_visual()
+                walk_key = ACTIVE_SOURCES[facing]
+                sprint_key = f"sprint_{facing}"
+                visual.images[sprint_key] = Mock()
+                visual.crowbar_images = {}
+                for key, height in ((walk_key, 240), (sprint_key, 160)):
+                    visual.crowbar_images[key, False] = Mock(h=height)
+                    if facing not in ("back", "back_right"):
+                        visual.crowbar_images[key, True] = Mock(h=height)
+                dx, dy = math.cos(angle), math.sin(angle)
+                for distance, sprinting, key in ((0, False, walk_key), (8, False, walk_key),
+                                                  (12, True, sprint_key)):
+                    visual.update(angle, distance * dx, distance * dy, sprinting=sprinting)
+                    frame = visual.metadata["frames"][facing][visual.frame_index]
+                    x, top, width, height = frame["cell_topleft"]
+                    for empty in (False, True):
+                        image = visual.crowbar_images.get((key, empty), visual.crowbar_images[key, False])
+                        image.clip_draw.reset_mock()
+                        visual.draw(500, 300, crowbar=True, empty_handed=empty)
+                        image.clip_draw.assert_called_once_with(x, image.h - top - height, width, height,
+                                                               500, 364, 160, 160)
+
 
 if __name__ == "__main__":
     unittest.main()

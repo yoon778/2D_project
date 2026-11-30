@@ -20,15 +20,16 @@ def metadata_assets(relative_path):
     return path, json.loads(path.read_text(encoding="utf-8"))
 
 
-def add_sprite(files, directory, source, *, empty=False, unarmed=False):
+def add_sprite(files, directory, source, *, empty=False, unarmed=False, crowbar=False):
     image = directory / source["image"]
     files.add(image)
     if empty:
         files.add(image.with_stem(image.stem + "-empty"))
-    if unarmed:
-        files.add(image.with_stem(image.stem + "-unarmed"))
-        if empty:
-            files.add(image.with_stem(image.stem + "-unarmed-empty"))
+    for weapon, enabled in (("unarmed", unarmed), ("crowbar", crowbar)):
+        if enabled:
+            files.add(image.with_stem(f"{image.stem}-{weapon}"))
+            if empty:
+                files.add(image.with_stem(f"{image.stem}-{weapon}-empty"))
 
 
 def runtime_files():
@@ -71,18 +72,18 @@ def runtime_files():
     for facing, frames in player["frames"].items():
         for key in {frame["source"] for frame in frames}:
             add_sprite(files, player_path.parent, player["sources"][key],
-                       empty=facing not in ("back", "back_right"), unarmed=True)
+                       empty=facing not in ("back", "back_right"), unarmed=True, crowbar=True)
 
     for facing, filename in player.get("sprint", {}).get("images", {}).items():
         add_sprite(files, player_path.parent, {"image": filename},
-                   empty=facing not in ("back", "back_right"), unarmed=True)
+                   empty=facing not in ("back", "back_right"), unarmed=True, crowbar=True)
 
     combat_path, combat = metadata_assets("combat/r2a-combat-20261106.json")
     files.add(combat_path)
     for name, source in combat.items():
         if name.startswith("attack"):
             add_sprite(files, combat_path.parent, source, empty=source["facing"] not in ("back", "back_right"),
-                       unarmed=name.startswith("attack_stationary_"))
+                       unarmed=name.startswith("attack_stationary_"), crowbar=True)
 
     for name in ("r2z-zombie-20261106.json", "r2za-zombie-attack-20261106.json"):
         path, source = metadata_assets(f"zombie/{name}")
