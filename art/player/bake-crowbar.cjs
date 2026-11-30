@@ -14,6 +14,7 @@ const combat = require('../../game/assets/combat/r2a-combat-20261106.json')
 const assets = path.resolve(__dirname, '../../game/assets')
 const parcelHidden = new Set(['back', 'back_right'])
 const check = process.argv.includes('--check')
+const stationaryOnly = process.argv.includes('--stationary-only')
 
 async function write(directory, source, pixels, empty) {
   const [width, height] = source.canvas_size
@@ -37,33 +38,37 @@ async function bakeAttacks(facing, walk, empty) {
   if (facing === 'front_right') {
     const options = {empty, weaponWalk: walk, weaponDraw: (sprite, grip, tip) => drawCrowbar(sprite, 96, grip, tip)}
     const modern = await buildStationaryCells(poses, stationary.canvas_size[0] / 96, options)
+    await write('combat', stationary, modern.pixels, empty)
+    if (stationaryOnly) return
     const legacy = await buildFullSwing(options)
     const moving = await buildMovingFullSwing(options)
-    await write('combat', stationary, modern.pixels, empty)
     await write('combat', combat.attack, legacy.pixels, empty)
     await write('combat', combat.attack_walk, moving.pixels, empty)
   } else {
     const modern = await build(facing, walk, {empty, crowbar: true, horizontalSwing: true})
-    const legacy = await build(facing, walk, {empty, crowbar: true})
     await write('combat', stationary, atlas(modern.stationary, stationary.canvas_size[0] / 96).b, empty)
+    if (stationaryOnly) return
+    const legacy = await build(facing, walk, {empty, crowbar: true})
     await write('combat', combat['attack_' + facing], atlas(legacy.stationary, 4).b, empty)
     await write('combat', combat['attack_walk_' + facing], atlas(legacy.moving, 8).b, empty)
   }
 }
 
 async function main() {
-  const requested = process.argv.slice(2).filter(argument => argument !== '--check')
+  const requested = process.argv.slice(2).filter(argument => argument !== '--check' && argument !== '--stationary-only')
   for (const facing of requested.length ? requested : Object.keys(player.frames)) {
     const frames = player.frames[facing]
     assert(frames, 'Unknown facing: ' + facing)
     for (const empty of parcelHidden.has(facing) ? [false] : [false, true]) {
       const walk = await renderWalkAtlas(facing, undefined, {empty, crowbar: true})
-      const sprint = await renderSprint(facing, empty, {crowbar: true})
-      await write('player', player.sources[frames[0].source], walk, empty)
-      await write('player', {...player.sprint, image: player.sprint.images[facing]}, sprint.pixels, empty)
+      if (!stationaryOnly) {
+        const sprint = await renderSprint(facing, empty, {crowbar: true})
+        await write('player', player.sources[frames[0].source], walk, empty)
+        await write('player', {...player.sprint, image: player.sprint.images[facing]}, sprint.pixels, empty)
+      }
       await bakeAttacks(facing, walk, empty)
     }
-    console.log(facing + ': crowbar idle, walk, sprint and melee')
+    console.log(`${facing}: crowbar ${stationaryOnly ? 'stationary melee' : 'idle, walk, sprint and melee'}`)
   }
 }
 

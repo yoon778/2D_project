@@ -28,18 +28,18 @@ async function write(directory, source, pixels, empty, check) {
 
 async function main() {
   const check = process.argv.includes('--check')
-  for (const [facing, frames] of Object.entries(player.frames)) {
+  const stationaryOnly = process.argv.includes('--stationary-only')
+  const requested = process.argv.slice(2).filter(argument => argument !== '--check' && argument !== '--stationary-only')
+  for (const facing of requested.length ? requested : Object.keys(player.frames)) {
+    const frames = player.frames[facing]
+    assert(frames, 'Unknown facing: ' + facing)
     for (const empty of parcelHidden.has(facing) ? [false] : [false, true]) {
       const options = {empty, unarmed: true}
       const walk = await renderWalkAtlas(facing, undefined, options)
-      const sprint = await renderSprint(facing, empty, {unarmed: true})
       const punchSource = combat[`attack_stationary_${facing}`]
       let cells, punch
       if (facing === 'front_right') {
-        const punchPoses = [...poses]
-        const contact = punchPoses[6]
-        punchPoses[6] = {...contact, right: [contact.shoulder, [54, 46], [64, 44]], grip: [67, 43]}
-        const result = await buildStationaryCells(punchPoses, punchPoses.length, {empty, unarmedWalk: walk})
+        const result = await buildStationaryCells(poses, poses.length, {empty, unarmedWalk: walk})
         cells = result.cells
         punch = result.pixels
       } else {
@@ -49,11 +49,14 @@ async function main() {
       }
       assert(cells[0].equals(cells[13]), facing + ' punch recovery must match idle')
       assert(!cells[6].equals(cells[0]), facing + ' punch contact must move the arm')
-      await write('player', player.sources[frames[0].source], walk, empty, check)
-      await write('player', {...player.sprint, image: player.sprint.images[facing]}, sprint.pixels, empty, check)
+      if (!stationaryOnly) {
+        const sprint = await renderSprint(facing, empty, {unarmed: true})
+        await write('player', player.sources[frames[0].source], walk, empty, check)
+        await write('player', {...player.sprint, image: player.sprint.images[facing]}, sprint.pixels, empty, check)
+      }
       await write('combat', punchSource, punch, empty, check)
     }
-    console.log(`${facing}: unarmed idle, walk, sprint and punch`)
+    console.log(`${facing}: unarmed ${stationaryOnly ? 'punch' : 'idle, walk, sprint and punch'}`)
   }
 }
 
