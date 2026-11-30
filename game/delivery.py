@@ -35,7 +35,7 @@ _INTERACTION_HOLD_TIMES = {
     "bridge_key": 0.50, "bridge_panel": 0.70, "bridge_motor_test": 0.70, "board_truck": 0.70,
     "bus_broadcast": 0.70, "front_gate": 0.70,
     "search_cabinet": 0.65, "power_lights": 0.70, "power_shutter": 0.70,
-    "pry_gate": 0.70,
+    "pry_gate": 0.70, "service_power": 0.70, "close_service_gate": 0.70,
 }
 TRUCK_ARRIVAL_SECONDS = 1.20
 TRUCK_PARKING_SECONDS = 0.30

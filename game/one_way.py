@@ -5,17 +5,19 @@ import math
 if __package__:
     from .combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from .core import wall_blocks
-    from .delivery import DeliveryWorld, INTERACTION_RANGE
+    from .delivery import DeliveryWorld, GATE_CLOSE_NOISE_RANGE, INTERACTION_RANGE
     from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                 RETURN_CONNECTOR, RETURN_PATROLS, RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
+                                 RETURN_CLOSE_POSITION, RETURN_CONNECTOR, RETURN_PATROLS, RETURN_POWER_POSITION,
+                                 RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
                                  SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
                                  WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
 else:
     from combat import HEAVY_ZOMBIE_APPEARANCE, Zombie
     from core import wall_blocks
-    from delivery import DeliveryWorld, INTERACTION_RANGE
+    from delivery import DeliveryWorld, GATE_CLOSE_NOISE_RANGE, INTERACTION_RANGE
     from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                RETURN_CONNECTOR, RETURN_PATROLS, RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
+                                RETURN_CLOSE_POSITION, RETURN_CONNECTOR, RETURN_PATROLS, RETURN_POWER_POSITION,
+                                RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
                                 WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
 
@@ -40,6 +42,8 @@ class OneWayWorld(DeliveryWorld):
     contract = ONE_WAY_CONTRACT
     pry_position = PRY_POSITION
     return_service_position = RETURN_SERVICE_POSITION
+    return_power_position = RETURN_POWER_POSITION
+    return_close_position = RETURN_CLOSE_POSITION
     return_route = RETURN_CONNECTOR
     shelter_listen_point = SHELTER_LISTEN_POINT
     generator_position = WAREHOUSE_GENERATOR_POSITION
@@ -68,6 +72,7 @@ class OneWayWorld(DeliveryWorld):
         self.crowbar_equipped = False
         self.pry_gate = replace(PRY_GATE)
         self.return_service_gate = replace(RETURN_SERVICE_GATE)
+        self.return_service_powered = False
         self.walls.extend((self.pry_gate, self.return_service_gate))
         self.timed_shutter = replace(TIMED_SHUTTER)
         self.timed_shutter_position = (
@@ -176,30 +181,47 @@ class OneWayWorld(DeliveryWorld):
 
     def _available_interaction(self):
         action = super()._available_interaction()
-        if (action is None and self.district_gimmicks_active and self.crowbar_equipped
-                and self.pry_gate is not None and self._can_change_weapons()
-                and self._near(self.pry_position, ignore_wall=self.pry_gate)):
+        if action is not None or not self.district_gimmicks_active or self.player_hp <= 0:
+            return action
+        if (self.crowbar_equipped and self.pry_gate is not None
+                and self._can_change_weapons() and self._near(self.pry_position, ignore_wall=self.pry_gate)):
             return ("pry_gate", self.pry_position)
-        return action
+        if self.parcel == "carrying" and not self.return_service_powered and self._near(self.return_power_position):
+            return ("service_power", self.return_power_position)
+        if (self.returning and self.return_service_powered and self.return_service_gate is None
+                and self.player.x < RETURN_SERVICE_GATE.x and self._near(self.return_close_position)
+                and self._passage_clear(RETURN_SERVICE_GATE)):
+            return ("close_service_gate", self.return_close_position)
+        return None
 
     def interact(self):
         interaction = self._available_interaction()
-        if interaction is None or interaction[0] != "pry_gate":
-            was_carrying = self.parcel == "carrying"
-            completed = super().interact()
-            if completed and was_carrying and self.returning:
-                self.walls.remove(self.return_service_gate)
-                self.return_service_gate = None
-                self._clear_zombie_routes()
-                self._redirect_fork_patrols(RETURN_PATROLS)
-                self.route_sound += (("return_gate_open", self.return_service_position),)
-            return completed
-        self.walls.remove(self.pry_gate)
-        self.pry_gate = None
-        self._clear_zombie_routes()
-        self._emit_noise(PRY_GATE_NOISE, self.pry_position)
-        self.route_sound += (("pry_open", self.pry_position),)
-        return True
+        action = interaction[0] if interaction is not None else None
+        if action == "service_power":
+            self.return_service_powered = True
+            return True
+        if action == "close_service_gate":
+            self.return_service_gate = replace(RETURN_SERVICE_GATE)
+            self.walls.append(self.return_service_gate)
+            self._clear_zombie_routes()
+            self._emit_noise(GATE_CLOSE_NOISE_RANGE, self.return_service_position)
+            self.route_sound += (("return_gate_close", self.return_service_position),)
+            return True
+        if action == "pry_gate":
+            self.walls.remove(self.pry_gate)
+            self.pry_gate = None
+            self._clear_zombie_routes()
+            self._emit_noise(PRY_GATE_NOISE, self.pry_position)
+            self.route_sound += (("pry_open", self.pry_position),)
+            return True
+        completed = super().interact()
+        if completed and action == "deliver" and self.returning:
+            self.walls.remove(self.return_service_gate)
+            self.return_service_gate = None
+            self._clear_zombie_routes()
+            self._redirect_fork_patrols(RETURN_PATROLS)
+            self.route_sound += (("return_gate_open", self.return_service_position),)
+        return completed
 
     def update(self, dt, axis_x=0.0, axis_y=0.0, *, facing_hint=None, sprint=False, sneak=False):
         self.route_sound = ()

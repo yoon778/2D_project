@@ -70,7 +70,12 @@ class OneWayTests(unittest.TestCase):
         self.assertEqual(world.route_sound, (("return_gate_open", world.return_service_position),))
         self.assertFalse(world.can_board_truck())
         self.assertFalse(world.route_sequence_active)
-        self.walk_route(RETURN_ROUTE)
+        west_of_gate = RETURN_ROUTE.index((3750, 1330)) + 1
+        self.walk_route(RETURN_ROUTE[:west_of_gate])
+        self.assertFalse(world.return_service_powered)
+        self.assertIsNone(world.interaction_candidate)
+        self.assertFalse(self.hold(0.70))
+        self.walk_route(RETURN_ROUTE[west_of_gate:])
         self.assertEqual(world.interaction_candidate, "board_truck")
         self.assertFalse(self.hold(0.69))
         self.assertTrue(self.hold(0.01, pressed=False))
@@ -82,6 +87,72 @@ class OneWayTests(unittest.TestCase):
         self.assertTrue(world.advance_route_sequence(0.01))
         self.assertEqual(world.result, "delivered")
         self.assertEqual(world.mission_phase, "finished")
+
+    def test_prepare_escape_power_requires_carrying_and_a_full_hold(self):
+        world = self.world
+        self.assertTrue(world.skip_route_sequence())
+        self.move_to(world.return_power_position)
+        self.assertIsNone(world.interaction_candidate)
+        self.move_to(world.pickup)
+        self.assertTrue(self.hold(0.50))
+        self.move_to((2900, 1580))
+        self.assertIsNone(world.interaction_candidate)
+        self.walk_route((world.return_power_position,))
+        self.assertEqual(world.interaction_candidate, "service_power")
+        for cancelled_by in ({"held": False}, {"moving": True}, {"damaged": True}):
+            self.assertFalse(self.hold(0.40))
+            self.assertFalse(self.hold(0.30, pressed=False, **cancelled_by))
+            self.assertFalse(world.return_service_powered)
+            self.assertEqual(world.route_sound, ())
+        self.assertFalse(self.hold(0.69))
+        self.assertTrue(self.hold(0.01, pressed=False))
+        self.assertTrue(world.return_service_powered)
+        self.assertIsNone(world.interaction_candidate)
+        self.assertIn(world.return_service_gate, world.walls)
+        world.reset()
+        self.assertFalse(world.return_service_powered)
+        self.assertIn(world.return_service_gate, world.walls)
+
+    def test_powered_escape_gate_closes_only_from_west_after_occupants_clear(self):
+        world = self.world
+        self.receive_parcel()
+        self.move_to(world.return_close_position)
+        self.assertIsNone(world.interaction_candidate)
+        self.move_to(world.return_power_position)
+        self.assertTrue(self.hold(0.70))
+        self.move_to(world.destination)
+        self.assertTrue(self.hold(1.00))
+        self.assertIsNone(world.return_service_gate)
+
+        x, y = world.return_service_position
+        self.move_to((x + 8, y))
+        self.assertIsNone(world.interaction_candidate)
+        self.move_to((x - 10, y))
+        self.assertIsNone(world.interaction_candidate)
+        self.move_to(world.return_close_position)
+        self.assertEqual(world.interaction_candidate, "close_service_gate")
+        world.update(0)
+        blocker = Zombie(x, y)
+        world.zombies.append(blocker)
+        self.assertIsNone(world.interaction_candidate)
+        self.assertFalse(self.hold(0.70))
+        blocker.x = x + 52
+        self.assertFalse(self.hold(0.40))
+        blocker.x = x
+        self.assertFalse(self.hold(0.30, pressed=False))
+        self.assertIsNone(world.return_service_gate)
+        self.assertEqual(world.route_sound, ())
+
+        blocker.x = x + 52
+        self.assertTrue(world._player_line_clear(blocker))
+        self.assertFalse(self.hold(0.69))
+        self.assertTrue(self.hold(0.01, pressed=False))
+        self.assertIn(world.return_service_gate, world.walls)
+        self.assertFalse(world._player_line_clear(blocker))
+        self.assertEqual(blocker.heard_at, world.return_service_position)
+        self.assertEqual(world.route_sound, (("return_gate_close", world.return_service_position),))
+        self.assertIsNone(world.interaction_candidate)
+        self.assertTrue(can_walk_direct(world.return_close_position, (2600, 1330), world.walls))
 
     def test_shutter_waits_for_actors_and_route_still_works(self):
         world = self.world

@@ -260,7 +260,7 @@ class FullscreenTests(unittest.TestCase):
         self.assertIn("철판길", map_labels)
         self.assertIn("흙길", map_labels)
 
-    def test_return_map_updates_the_truck_and_opens_the_service_passage(self):
+    def test_return_map_and_nearby_controls_show_the_service_power_and_gate(self):
         display.configure(fullscreen=False)
         world = OneWayWorld()
         world.skip_route_sequence()
@@ -279,8 +279,20 @@ class FullscreenTests(unittest.TestCase):
         gate = world.return_service_gate
         labels, paths = capture_map()
         self.assertIn("정비 통로 · 잠김", labels)
+        self.assertIn("정비문 전원 · 꺼짐", labels)
         self.assertNotIn(world.return_route, paths)
         self.assertIn(gate, renderer.map_walls_for(world.contract))
+
+        def hold_control_at(position, expected_label):
+            world.player.x, world.player.y = position
+            renderer.follow(world.player)
+            with patch.object(renderer.play_hud, "draw_action_prompt", wraps=renderer.play_hud.draw_action_prompt) as prompt:
+                self.render_pixels(lambda: renderer.draw(world.player, world.walls, position))
+            self.assertEqual(prompt.call_args.args[2:4], ("E", expected_label))
+            self.assertTrue(world.update_interaction(.70, held=True, pressed=True, moving=False, damaged=False))
+
+        hold_control_at(world.return_power_position, "정비문 전원 켜기 · 길게")
+        self.assertIn("정비문 전원 · 켜짐", capture_map()[0])
 
         def light_reaches_across_the_passage():
             x, y = world.return_service_position
@@ -300,6 +312,13 @@ class FullscreenTests(unittest.TestCase):
         self.assertIn(world.return_route, paths)
         self.assertNotIn(gate, renderer.map_walls_for(world.contract))
         self.assertTrue(light_reaches_across_the_passage())
+
+        hold_control_at(world.return_close_position, "정비문 닫기 · 길게")
+        labels, paths = capture_map()
+        self.assertIn("정비 통로 · 닫힘", labels)
+        self.assertIn("정비문 전원 · 켜짐", labels)
+        self.assertNotIn(world.return_route, paths)
+        self.assertFalse(light_reaches_across_the_passage())
 
     def render_pixels(self, draw, *regions):
         samples = []

@@ -56,6 +56,8 @@ INTERACTION_LABELS = {
     "bridge_motor_test": ("모터 시험 · 길게", "모터 시험 중", AMBER),
     "search_cabinet": ("보급함 수색 · 길게", "보급함 수색 중", TEAL),
     "pry_gate": ("쇠지렛대로 샛문 열기 · 길게", "샛문 여는 중", AMBER),
+    "service_power": ("정비문 전원 켜기 · 길게", "전원 켜는 중", TEAL),
+    "close_service_gate": ("정비문 닫기 · 길게", "정비문 닫는 중", TEAL),
     "board_truck": ("트럭 탑승 · 길게", "트럭 탑승 중", TEAL),
 }
 POWER_OPTION_LABELS = {"power_lights": "조명", "power_shutter": "셔터"}

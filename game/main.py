@@ -1182,6 +1182,10 @@ class Renderer:
             marker = mark_device(*map_point(*world.return_service_position), "P", active=service_open,
                                  color=MAP_OPEN_GATE, avoid_player=True)
             caption(marker, "정비 통로", MAP_SAFE if service_open else MAP_PAPER_INK)
+            powered = world.return_service_powered
+            marker = mark_device(*map_point(*world.return_power_position), "V", active=powered,
+                                 color=MAP_OPEN_GATE, avoid_player=True)
+            caption(marker, "정비문 전원", MAP_SAFE if powered else MAP_PAPER_INK)
         district_gate = layout is not None and layout.gate is not None
         if active_contract and (REAR_HOME_STOP in contract.stops or district_gate):
             gate_x, gate_y = map_point(*world.gate_position)
@@ -1491,8 +1495,12 @@ class Renderer:
             gate_label = "샛문 · 열림" if opened else "샛문 · 잠김"
             features.append(("G", gate_label, opened, MAP_OPEN_GATE))
             service_open = world.return_service_gate is None
-            service_label = "정비 통로 · 열림" if service_open else "정비 통로 · 잠김"
+            service_state = "열림" if service_open else "닫힘" if world.returning else "잠김"
+            service_label = f"정비 통로 · {service_state}"
             features.append(("P", service_label, service_open, MAP_OPEN_GATE))
+            powered = world.return_service_powered
+            power_label = "정비문 전원 · 켜짐" if powered else "정비문 전원 · 꺼짐"
+            features.append(("V", power_label, powered, MAP_OPEN_GATE))
         if world.shutter_wall is not None:
             state = "닫힘" if world.shutter_closed else "열림"
             features.append(("S", f"주차장 셔터 · {state}", world.shutter_closed, MAP_PICKUP))
@@ -2507,7 +2515,8 @@ class Renderer:
             if one_way:
                 shutter = delivery.timed_shutter
                 signal = shutter.x - 20, shutter.y + shutter.depth / 2
-                stations = (*stations, signal, delivery.generator_position)
+                stations = (*stations, signal, delivery.generator_position,
+                            delivery.return_power_position, delivery.return_close_position)
                 if near_warehouse_fork and not any(wall_blocks(origin, WAREHOUSE_FORK_SIGNAL, wall) for wall in walls):
                     stations = (*stations, WAREHOUSE_FORK_SIGNAL)
                 if delivery.shutter_status != "closed":
@@ -2580,6 +2589,16 @@ class Renderer:
                     self.draw_warehouse_fork_signal(actor, delivery.generator_signal)
                 elif one_way and actor == delivery.generator_position:
                     self.draw_warehouse_generator(actor, delivery.generator_signal)
+                elif one_way and actor == delivery.return_power_position:
+                    powered = delivery.return_service_powered
+                    available = delivery.interaction_candidate == "service_power"
+                    self.draw_control_box(actor, None, SAFE_GREEN if powered else ORANGE,
+                                          outline=active_device_outline if available else None)
+                elif one_way and actor == delivery.return_close_position:
+                    ready = delivery.return_service_powered and delivery.returning and delivery.return_service_gate is None
+                    available = delivery.interaction_candidate == "close_service_gate"
+                    self.draw_control_box(actor, None, SAFE_GREEN if ready else WAREHOUSE_LAMP_OFF,
+                                          outline=active_device_outline if available else None)
                 elif one_way and actor == delivery.pry_position:
                     self.draw_control_box(actor, None, ORANGE,
                                           outline=active_device_outline if delivery.has_crowbar else None)
@@ -3377,7 +3396,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     for route_event, position in world.route_sound:
                         if route_event == "shutter_warning":
                             motor_sound = position
-                        elif route_event == "shutter_close":
+                        elif route_event in ("shutter_close", "return_gate_close"):
                             metal_close_sound = position
                             renderer.light = None
                         elif route_event in ("pry_open", "return_gate_open"):
