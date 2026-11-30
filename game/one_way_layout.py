@@ -39,6 +39,8 @@ FORK_PATROLS = (
     (((4100, 2085), (4130, 2095)), ((4050, 1855), (4110, 1855))),
 )
 RETURN_PATROLS = (((3850, 1370), (3920, 1440)), ((4060, 1595), (4155, 1650)))
+RETURN_CROSSING_ZOMBIE_POSITION = (3630, 1995)
+RETURN_CROSSING_PATROL = ((3330, 1440), (3330, 1250))
 
 _TRUCK = (2290, 917)
 _PICKUP = (2290, 951)
@@ -88,7 +90,8 @@ _WALLS = (
 
 ONE_WAY_CONTRACT = DeliveryContract(
     "막힌 도로", "대피소 보급실에 택배를 전달하고 출발 트럭으로 복귀", "보통",
-    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), (3630, 1995), WAREHOUSE_WATCH_POSITION),
+    _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), RETURN_CROSSING_ZOMBIE_POSITION,
+                         WAREHOUSE_WATCH_POSITION),
     (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, return_point=_PICKUP, truck_position=_TRUCK, number=1,
     weapon_pickup=(3690, 1918),
     layout=DeliveryLayout(

@@ -7,7 +7,8 @@ if __package__:
     from .core import wall_blocks
     from .delivery import DeliveryWorld, GATE_CLOSE_NOISE_RANGE, INTERACTION_RANGE
     from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                 RETURN_CLOSE_POSITION, RETURN_CONNECTOR, RETURN_PATROLS, RETURN_POWER_POSITION,
+                                 RETURN_CLOSE_POSITION, RETURN_CONNECTOR, RETURN_CROSSING_PATROL,
+                                 RETURN_CROSSING_ZOMBIE_POSITION, RETURN_PATROLS, RETURN_POWER_POSITION,
                                  RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
                                  SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
                                  WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
@@ -16,7 +17,8 @@ else:
     from core import wall_blocks
     from delivery import DeliveryWorld, GATE_CLOSE_NOISE_RANGE, INTERACTION_RANGE
     from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
-                                RETURN_CLOSE_POSITION, RETURN_CONNECTOR, RETURN_PATROLS, RETURN_POWER_POSITION,
+                                RETURN_CLOSE_POSITION, RETURN_CONNECTOR, RETURN_CROSSING_PATROL,
+                                RETURN_CROSSING_ZOMBIE_POSITION, RETURN_PATROLS, RETURN_POWER_POSITION,
                                 RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
                                 WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
@@ -64,6 +66,9 @@ class OneWayWorld(DeliveryWorld):
 
     def reset(self):
         super().reset()
+        self._return_crossing_zombie = next(
+            zombie for zombie in self.zombies if (zombie.x, zombie.y) == RETURN_CROSSING_ZOMBIE_POSITION
+        )
         for zombie in self.zombies:
             if (zombie.x, zombie.y) == WAREHOUSE_WATCH_POSITION:
                 zombie.aim_angle = -math.pi / 2
@@ -220,6 +225,7 @@ class OneWayWorld(DeliveryWorld):
             self.return_service_gate = None
             self._clear_zombie_routes()
             self._redirect_fork_patrols(RETURN_PATROLS)
+            self._redirect_patrol(self._return_crossing_zombie, RETURN_CROSSING_PATROL)
             self.route_sound += (("return_gate_open", self.return_service_position),)
         return completed
 
@@ -252,11 +258,15 @@ class OneWayWorld(DeliveryWorld):
 
     def _redirect_fork_patrols(self, routes):
         for zombie, route in zip(self._fork_patrols, routes, strict=True):
-            if not zombie.alive:
-                continue
-            zombie.patrol_points = route
-            zombie.patrol_index = 0
-            zombie.patrol_route = None
-            if zombie.state in ("patrol", "idle") and zombie.heard_at is None:
-                # Move idle patrols first without replacing an active chase or sound target.
-                zombie.heard_at = route[0]
+            self._redirect_patrol(zombie, route)
+
+    @staticmethod
+    def _redirect_patrol(zombie, route):
+        if not zombie.alive:
+            return
+        zombie.patrol_points = route
+        zombie.patrol_index = 0
+        zombie.patrol_route = None
+        if zombie.state in ("patrol", "idle") and zombie.heard_at is None:
+            # Move idle patrols first without replacing an active chase or sound target.
+            zombie.heard_at = route[0]

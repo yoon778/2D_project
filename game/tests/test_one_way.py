@@ -5,7 +5,8 @@ from game.combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, Zombie
 from game.core import WALK_SPEED, Wall, wall_blocks
 from game.one_way import (CROWBAR_REACH, GENERATOR_MASK_RADIUS, GENERATOR_OFF_SECONDS, GENERATOR_RUNNING_SECONDS,
                           SHUTTER_WARNING_SECONDS, OneWayWorld)
-from game.one_way_layout import (DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, RETURN_PATROLS, RETURN_ROUTE,
+from game.one_way_layout import (DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, RETURN_CROSSING_PATROL,
+                                 RETURN_CROSSING_ZOMBIE_POSITION, RETURN_PATROLS, RETURN_ROUTE,
                                  WAREHOUSE_DIRT_PATH, WAREHOUSE_METAL_PATH, WARNING_START)
 from game.zombie_navigation import can_walk_direct
 
@@ -198,6 +199,8 @@ class OneWayTests(unittest.TestCase):
         world = self.world
         self.receive_parcel()
         zombies = tuple(world.zombies)
+        crossing = next(zombie for zombie in zombies if (zombie.x, zombie.y) == RETURN_CROSSING_ZOMBIE_POSITION)
+        self.assertIsNone(crossing.patrol_points)
         patrols = {zombie.patrol_points: zombie for zombie in zombies if zombie.patrol_points}
         chaser, listener = (patrols[initial] for initial, _ in FORK_PATROLS)
         chaser.state = "chase"
@@ -210,7 +213,31 @@ class OneWayTests(unittest.TestCase):
         self.assertEqual((chaser.patrol_points, listener.patrol_points), RETURN_PATROLS)
         self.assertEqual((chaser.state, chaser.target), ("chase", world.destination))
         self.assertEqual(listener.heard_at, pending_noise)
+        self.assertEqual((crossing.x, crossing.y), RETURN_CROSSING_ZOMBIE_POSITION)
+        self.assertEqual(crossing.patrol_points, RETURN_CROSSING_PATROL)
+        self.assertEqual(crossing.heard_at, RETURN_CROSSING_PATROL[0])
+        self.assertTrue(can_walk_direct(*RETURN_CROSSING_PATROL, world.walls))
         self.assertTrue(all(can_walk_direct(*patrol, world.walls) for patrol in RETURN_PATROLS))
+
+    def test_return_crossing_patrol_notices_straight_walk_and_house_provides_cover(self):
+        world = self.world
+        self.receive_parcel()
+        crossing = next(zombie for zombie in world.zombies if (zombie.x, zombie.y) == RETURN_CROSSING_ZOMBIE_POSITION)
+        world.zombies[:] = [crossing]
+        self.move_to(world.destination)
+        self.assertTrue(self.hold(1))
+        for _ in range(15):
+            world.update(1)
+        self.assertEqual(crossing.state, "patrol")
+
+        self.move_to((3480, 1330))
+        self.walk_route(((3030, 1330),))
+        self.assertEqual(crossing.state, "chase")
+
+        # The adjacent house breaks the sight line and leaves a walkable bypass.
+        cover = ((3430, 1200), (3430, 1035), (3085, 1035), (3085, 1330))
+        self.assertTrue(all(can_walk_direct(a, b, world.walls) for a, b in zip(cover, cover[1:])))
+        self.assertTrue(any(wall_blocks((3330, 1250), cover[2], wall) for wall in world.walls))
 
     def test_return_generator_still_masks_steps_and_active_pursuit_blocks_boarding(self):
         world = self.world
