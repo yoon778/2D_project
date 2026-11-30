@@ -13,9 +13,12 @@ import pico2d.pico2d as p
 
 import display
 import main
+from combat import Attack, Zombie
+from combat_visual import CombatVisual
 from contract_selection import contract_card_at
 from core import Wall
 from flashlight import Flashlight
+from locomotion import _DIRECTIONS
 from one_way import OneWayWorld
 from one_way_layout import WAREHOUSE_BUS_STOP
 from play_hud import SAFE_GREEN
@@ -373,6 +376,66 @@ class FullscreenTests(unittest.TestCase):
             self.assertTrue(world.swap_weapon())
             render()
             self.assertEqual(movement.call_args.kwargs, {"empty_handed": True})
+
+    def test_eight_direction_stationary_strikes_render_gear_and_recovery(self):
+        display.configure(fullscreen=False)
+        visual = CombatVisual()
+        self.addCleanup(visual.close)
+        visual.display_scale = main.DELIVERY_CHARACTER_SCALE
+        visual.load_empty_hands()
+        visual.load_crowbar_sprites()
+        visual.load_unarmed_sprites()
+        foot_x, foot_y = 360, 240
+        width, height = 124, 124
+        rect = p.SDL_Rect(foot_x - width // 2, main.WINDOW_HEIGHT - foot_y - 100, width, height)
+        background = 0xFF070B11
+        foot_band = [row * width + x for row in range(97, 104) for x in range(44, 80)]
+
+        def render(attack, elapsed, *, crowbar, empty):
+            attack.elapsed = elapsed
+
+            def draw():
+                display.clear((7, 11, 17))
+                active = visual.draw_attack(attack, foot_x, foot_y, crowbar=crowbar, empty_handed=empty)
+                self.assertEqual(active, elapsed < attack.duration)
+
+            pixels, = self.render_pixels(draw, rect)
+            self.assertEqual([pixels[0], pixels[width - 1], pixels[-width], pixels[-1]], [background] * 4)
+            return pixels
+
+        for facing, angle in _DIRECTIONS:
+            equipment_pixels = {}
+            for item in ("bat", "crowbar", "unarmed"):
+                for empty in (False, True):
+                    with self.subTest(facing=facing, item=item, empty=empty):
+                        unarmed = item == "unarmed"
+                        options = {"crowbar": item == "crowbar", "empty": empty}
+                        attack = Attack(angle, facing, stationary_swing=True, unarmed=unarmed)
+                        self.assertEqual((attack.hit_time, attack.duration), (.16, .42) if unarmed else (.24, .66))
+                        idle = render(attack, 0.0, **options)
+                        contact = render(attack, attack.hit_time, **options)
+                        equipment_pixels[item, empty] = contact
+                        self.assertNotEqual(idle, contact)
+                        self.assertTrue(any(idle[i] == contact[i] != background for i in foot_band))
+                        self.assertEqual(visual.attack_frame_index(attack), 6)
+                        recovery_time = .21 if unarmed else .33
+                        follow = render(attack, recovery_time, **options)
+                        self.assertNotEqual(follow, contact)
+                        attack.landed = True
+                        attack.hit_targets = (Zombie(0, 0),)
+                        if not unarmed:
+                            self.assertEqual(render(attack, .32, **options), contact)
+                        recoil = render(attack, recovery_time, **options)
+                        self.assertNotEqual(recoil, follow)
+                        self.assertTrue(any(idle[i] == recoil[i] != background for i in foot_band))
+                        self.assertEqual(render(attack, attack.duration - .001, **options), idle)
+                        self.assertTrue(all(value == background for value in render(attack, attack.duration, **options)))
+
+            with self.subTest(facing=facing):
+                self.assertEqual(len({tuple(equipment_pixels[item, False]) for item in ("bat", "crowbar", "unarmed")}), 3)
+                for item in ("bat", "crowbar", "unarmed"):
+                    same_parcel_pixels = equipment_pixels[item, False] == equipment_pixels[item, True]
+                    self.assertEqual(same_parcel_pixels, facing in ("back", "back_right"))
 
     def render_pixels(self, draw, *regions):
         samples = []

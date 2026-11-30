@@ -6,6 +6,7 @@ const {removeParcel, removeWalkParcels} = require('./empty-hands.cjs')
 const {drawCrowbar} = require('./crowbar.cjs')
 const ap8 = require('./r2ap8-motion.json')
 const horizontal = require('./swing-studies/r10-horizontal-swing.json')
+const blenderSwing = require('./swing-studies/blender-swing-profile.json')
 const settings = require('./r2c8-rigs.json'), walk = require('./consistent-rig.json')
 const rigs = {...walk.facings, ...require('./consistent-front-back.json'), ...require('./consistent-side.json'), ...require('./consistent-diagonal.json')}
 const root = path.resolve(__dirname, '../..'), size = 96
@@ -240,34 +241,68 @@ function swingBone(pixels, a, b, radius, color) {
   }
 }
 
+function retargetSwingPose(pose, sample, model, rig, directionalPose, index) {
+  if (index === blenderSwing.contactIndex) return pose
+
+  // Project the sampled travel into the facing's ground axes. Keep the
+  // directional ink's reach around the body, especially its far-hand poses.
+  const [fx, fy] = direction(rig.worldFacing)
+  const [sourceX, sourceY] = direction([1, 1])
+  const [sampleX, sampleY] = sample.wristTravel
+  const forward = sampleX * sourceX + sampleY * sourceY
+  const lateral = -sampleX * sourceY + sampleY * sourceX
+  const contact = directionalPose.grips[blenderSwing.contactIndex - 1]
+  const targetX = contact[0] + .65 * (forward * fx - lateral * fy)
+  const targetY = contact[1] + .65 * (forward * fy + lateral * fx)
+  const dx = targetX - pose.grip[0], dy = targetY - pose.grip[1]
+  const amount = Math.min(.24, 4 / Math.max(Math.hypot(dx, dy), 1))
+  const grip = [pose.grip[0] + dx * amount, pose.grip[1] + dy * amount]
+  const authoredAngle = Math.atan2(pose.dir[1], pose.dir[0])
+  const sampledAngle = directionalPose.contactAngle * Math.PI / 180 + sample.batSweep
+  const angleDelta = shortAngle(authoredAngle, sampledAngle, 1) - authoredAngle
+  const turn = directionalPose.angleOffsets?.[index] === undefined
+    ? Math.max(-.30, Math.min(.30, angleDelta * .6)) : 0
+  const angle = authoredAngle + turn
+  const dir = [Math.cos(angle), Math.sin(angle)]
+  return {...solve(model, grip, dir, directionalPose.bend), dir}
+}
+
 function drawHorizontalSwing({facing, rig, model, parts, drawWeapon, pivot, axisEnd, idle, staticBody, headCell, gearCell, unarmed}) {
-  const direction = horizontal[facing]
+  const directionalPose = horizontal[facing]
   const angles = [-229, -194, -156, -101, -48, 0, 20, 46, 93, 138]
   const target = (grip, relativeAngle) => {
-    const angle = (direction.contactAngle + relativeAngle) * Math.PI / 180
+    const angle = (directionalPose.contactAngle + relativeAngle) * Math.PI / 180
     const dir = [Math.cos(angle), Math.sin(angle)]
-    return {...solve(model, grip, dir, direction.bend), dir}
+    return {...solve(model, grip, dir, directionalPose.bend), dir}
   }
-  const reach = direction.grips.map((grip, index) => target(grip, direction.angleOffsets?.[index + 1] ?? angles[index]))
+  const reach = directionalPose.grips.map((grip, index) =>
+    target(grip, directionalPose.angleOffsets?.[index + 1] ?? angles[index]))
   const unarmedContactGrips = {front: [33, 54], back_left: [29, 38]}
   if (unarmed && unarmedContactGrips[facing]) reach[5] = target(unarmedContactGrips[facing], 0)
-  const [release, retract] = direction.recoil.map((grip, index) => target(grip, [7, 25][index]))
+  const [release, retract] = directionalPose.recoil.map((grip, index) => target(grip, [7, 25][index]))
   const restGrip = rig.batRotation?.targetPivot || model.grip
   const carryAngle = Math.atan2(axisEnd[1] - pivot[1], axisEnd[0] - pivot[0])
     + (rig.carryBatDegrees ?? rig.batRotation?.degrees ?? 0) * Math.PI / 180
   const restDir = [Math.cos(carryAngle), Math.sin(carryAngle)]
-  const rest = {...solve(model, restGrip, restDir, direction.bend), dir: restDir}
+  const rest = {...solve(model, restGrip, restDir, directionalPose.bend), dir: restDir}
   const finish = reach.at(-1)
   const poses = [null, ...reach, between(model, finish, rest, .52), between(model, finish, rest, .82), null,
     release, retract, between(model, retract, rest, .54), between(model, retract, rest, .82)]
   const travel = [0, -1, -3, -2, 1, 4, 5, 5, 4, 3, 2, 1, 0, 0, 3, 2, 1, 0]
   const crouch = [0, 1, 2, 1, 0, 0, 1, 1, 2, 2, 1, 1, 0, 0, 2, 1, 1, 0]
   const [forwardX, forwardY] = rig.worldFacing
+  const soles = Object.values(rig.legs).map(({ankle: [x]}) =>
+    Array.from({length: 13}, (_, offset) => x + 2 + offset))
   const layers = []
-  const stationary = poses.map((pose, index) => {
-    if (!pose) return Buffer.from(idle)
-    const dx = Math.round(forwardX * travel[index])
-    const dy = Math.round(crouch[index] + forwardY * travel[index] * .55)
+  const stationary = poses.map((authored, index) => {
+    if (!authored) return Buffer.from(idle)
+    const sample = blenderSwing.frames[index]
+    const pose = retargetSwingPose(authored, sample, model, rig, directionalPose, index)
+    const contact = index === blenderSwing.contactIndex
+    const weightTravel = travel[index] + (contact ? 0 : sample.lean / 5)
+    const load = contact ? crouch[index] : (crouch[index] + sample.load) / 2
+    const dx = Math.round(forwardX * weightTravel)
+    const dy = Math.round(load + forwardY * weightTravel * .55)
     const move = ([x, y]) => [x + dx, y + dy]
     const arm = Buffer.alloc(idle.length), weapon = Buffer.alloc(idle.length)
     const shoulder = move(model.shoulder), elbow = move(pose.elbow), wrist = move(pose.wrist), grip = move(pose.grip)
@@ -290,8 +325,8 @@ function drawHorizontalSwing({facing, rig, model, parts, drawWeapon, pivot, axis
     const stand = Buffer.alloc(idle.length)
     const hiddenRecovery = model.far && facing !== 'front_left' && (index === 11 || index === 12)
     const punch = unarmed && (index >= 4 && index <= 8 || index === 14)
-    const behind = !punch && (direction.behind.includes(index) || hiddenRecovery)
-    const weaponBehind = behind || direction.weaponBehind.includes(index)
+    const behind = !punch && (directionalPose.behind.includes(index) || hiddenRecovery)
+    const weaponBehind = behind || directionalPose.weaponBehind.includes(index)
     const lean = part => shiftWeight(part, size, 8, [dx, dy], 53, 63)
     if (weaponBehind) over(stand, weapon)
     if (behind) over(stand, arm)
@@ -304,5 +339,5 @@ function drawHorizontalSwing({facing, rig, model, parts, drawWeapon, pivot, axis
     layers[index] = {grip, tip, arm, weapon, shoulder, elbow, wrist}
     return stand
   })
-  return {stationary, layers}
+  return {stationary, layers, soles}
 }

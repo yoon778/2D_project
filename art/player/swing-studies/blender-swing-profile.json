@@ -1,0 +1,26 @@
+{
+  "source": "Dead Route Blender forearm, bat axis and pelvis tracks",
+  "contactIndex": 6,
+  "contactMs": 240,
+  "durationMs": 660,
+  "frames": [
+    null,
+    {"wristTravel": [-29.8629, 4.1449], "batSweep": -4.2586, "load": 2.0, "lean": -3.0},
+    {"wristTravel": [-34.1453, 2.2794], "batSweep": -3.63963, "load": 2.9902, "lean": -4.9902},
+    {"wristTravel": [-30.0235, -1.9886], "batSweep": -2.91209, "load": 1.75, "lean": -3.7662},
+    {"wristTravel": [-19.837, -3.4667], "batSweep": -2.01403, "load": 0.0625, "lean": -0.8636},
+    {"wristTravel": [-7.324, -2.1001], "batSweep": -0.92502, "load": 0.0, "lean": 4.0},
+    {"wristTravel": [0.0, 0.0], "batSweep": 0.0, "load": 1.0, "lean": 6.0},
+    {"wristTravel": [-1.4865, 4.4285], "batSweep": 0.50351, "load": 1.8453, "lean": 6.0},
+    {"wristTravel": [-3.7715, 7.8939], "batSweep": 0.83383, "load": 2.618, "lean": 5.6305},
+    {"wristTravel": [-9.4111, 11.344], "batSweep": 1.54958, "load": 3.9528, "lean": 3.3958},
+    {"wristTravel": [-20.4038, 10.7444], "batSweep": 2.05679, "load": 3.1439, "lean": 1.1213},
+    {"wristTravel": [-24.6929, 9.1955], "batSweep": 1.78945, "load": 1.2715, "lean": 0.0324},
+    {"wristTravel": [-26.4627, 8.0827], "batSweep": 1.2977, "load": 0.0765, "lean": -0.0},
+    null,
+    {"wristTravel": [-4.8465, 3.1083], "batSweep": 0.05236, "load": 2.0, "lean": 4.0},
+    {"wristTravel": [-11.8258, 7.4189], "batSweep": 0.45379, "load": 3.0, "lean": 2.0},
+    {"wristTravel": [-19.8798, 7.2149], "batSweep": 0.99484, "load": 2.0, "lean": 1.0},
+    {"wristTravel": [-25.3015, 7.8954], "batSweep": 1.29154, "load": 1.0, "lean": -0.0}
+  ]
+}

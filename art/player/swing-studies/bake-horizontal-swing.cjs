@@ -1,21 +1,30 @@
-// Bake independently posed stationary swings on the approved front-right clock.
+// Bake the Blender swing retargeted to the seven directional pixel rigs.
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const sharp = require('sharp')
 const {build, atlas} = require('../r2c8-combat-assets.cjs')
 const directions = require('./r10-horizontal-swing.json')
+const blenderSwing = require('./blender-swing-profile.json')
 
 const directory = path.resolve(__dirname, '../../../game/assets/combat')
 const metadataFile = path.join(directory, 'r2a-combat-20261106.json')
 const cellSize = 96
 const parcelHidden = new Set(['back', 'back_right'])
 
-function validate(cells, layers) {
+function validate(cells, layers, soles, groundRow) {
   assert.equal(cells.length, 18)
   assert(cells[0].equals(cells[13]), 'recovery must match idle')
   assert(cells[7].compare(cells[6]) !== 0, 'miss must pass contact')
   assert(cells[8].compare(cells[14]) !== 0, 'hit and miss recover independently')
+  const groundOffset = x => (groundRow * cellSize + x) * 4
+  for (const sole of soles) {
+    const contacts = sole.map(groundOffset).filter(offset => cells[0][offset + 3])
+    assert(contacts.length, 'boot must touch the ground')
+    for (const cell of cells) for (const offset of contacts) {
+      assert.equal(cell.readUInt32BE(offset), cells[0].readUInt32BE(offset), 'boot ground contact moves')
+    }
+  }
   for (const cell of cells) {
     for (let i = 0; i < cellSize; i++) {
       for (const pixel of [i, cellSize * (cellSize - 1) + i, cellSize * i, cellSize * (i + 1) - 1]) {
@@ -50,9 +59,9 @@ function validate(cells, layers) {
   }
 }
 
-async function bake(facing, asset, check, empty) {
-  const {stationary, layers} = await build(facing, null, {horizontalSwing: true, empty})
-  validate(stationary, layers)
+async function bake(facing, asset, check, empty, groundRow) {
+  const {stationary, layers, soles} = await build(facing, null, {horizontalSwing: true, empty})
+  validate(stationary, layers, soles, groundRow)
   const {b, width, height} = atlas(stationary, stationary.length)
   const file = path.join(directory, empty ? asset.replace(/\.png$/, '-empty.png') : asset)
   if (check) {
@@ -72,13 +81,18 @@ async function main() {
   const source = await fs.readFile(metadataFile, 'utf8')
   const metadata = JSON.parse(source)
   const reference = metadata.attack_stationary_front_right
+  assert.equal(blenderSwing.frames.length, 18, 'Blender pose count')
+  const contact = reference.frames[blenderSwing.contactIndex]
+  assert.equal(Math.round(contact.start * 1000), blenderSwing.contactMs, 'Blender contact timing')
+  assert.equal(Math.round(reference.frames.at(-1).end * 1000), blenderSwing.durationMs, 'Blender recovery timing')
+  const groundRow = reference.frames[0].foot_pivot_topleft[1]
   for (const facing of facings) {
     assert(Object.hasOwn(directions, facing), `unknown direction ${facing}`)
     const key = `attack_stationary_${facing}`
     const image = `r10-10-swing-${facing.replaceAll('_', '-')}.png`
     const entry = {...reference, image, facing}
-    await bake(facing, image, check, false)
-    if (!parcelHidden.has(facing)) await bake(facing, image, check, true)
+    await bake(facing, image, check, false, groundRow)
+    if (!parcelHidden.has(facing)) await bake(facing, image, check, true, groundRow)
     if (check) assert.deepEqual(metadata[key], entry)
     else metadata[key] = entry
     console.log(`${facing}: ${parcelHidden.has(facing) ? '18' : '18 + 18'} poses`)
