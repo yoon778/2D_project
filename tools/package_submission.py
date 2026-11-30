@@ -34,7 +34,7 @@ def add_sprite(files, directory, source, *, empty=False, unarmed=False, crowbar=
 
 def runtime_files():
     files = set(GAME.glob("*.py"))
-    files.update((ROOT / "PRD.md", GAME / "requirements.txt", ASSETS / "props/alley-trash-can.png"))
+    files.update((ROOT / "PRD.md", ROOT / "run_game.cmd", GAME / "requirements.txt", ASSETS / "props/alley-trash-can.png"))
     files.update(ASSETS / "ui" / name for name in ("NotoSansKR-Regular.ttf", "OFL-NotoSansKR.txt", "town-map-icons.png"))
     files.update(ASSETS / "contract_previews" / name
                  for name in ("01-repair-yard.png", "02-warehouse.png", "03-shelter.png", "04-bridge.png"))

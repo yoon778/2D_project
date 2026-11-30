@@ -4,17 +4,15 @@
 
 ## Windows에서 실행
 
-1. [게임 소스 ZIP 다운로드](https://github.com/yoon778/2D_project/archive/refs/heads/planning/first-presentation.zip) 또는 GitHub의 **Code → Download ZIP**
-2. 압축을 풀고 `game` 폴더와 `README.md`가 보이는 폴더를 엶. 파일 탐색기 주소창에 `powershell`을 입력하고 **Enter**
-3. [Windows용 Python 3.13](https://www.python.org/downloads/windows/) 설치 후 아래 명령을 한 줄씩 실행
+1. [게임 ZIP 다운로드](https://github.com/yoon778/2D_project/archive/refs/heads/planning/first-presentation.zip) 후 압축 풀기
+2. [Windows용 Python 3.13](https://www.python.org/downloads/windows/) 설치 시 Python Launcher 포함
+3. 압축을 푼 폴더에서 **`run_game.cmd` 더블클릭**. 첫 실행에서만 가상환경과 필요한 패키지 설치에 인터넷 사용
+
+PowerShell에서 창 모드로 실행할 경우
 
 ```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r game/requirements.txt
-.\.venv\Scripts\python.exe game/main.py
+.\run_game.cmd --windowed
 ```
-
-두 번째 실행부터는 마지막 줄만 실행. 창으로 플레이하려면 마지막 줄 끝에 `--windowed` 추가
 
 ## 첫 배달
 
@@ -25,7 +23,7 @@ py -3.13 -m venv .venv
 
 ## 기존 계약
 
-`./.venv/Scripts/python.exe game/main.py --contracts`로 기존 1~4번 실행. 운송장은 **1·2·3·4** 또는 카드 클릭으로 선택, **Enter**로 시작. 배송 뒤 트럭에 복귀해 **E 0.7초**로 탑승하고 출차하면 결과 표시
+`./run_game.cmd --contracts`로 기존 1~4번 실행. 운송장은 **1·2·3·4** 또는 카드 클릭으로 선택, **Enter**로 시작. 배송 뒤 트럭에 복귀해 **E 0.7초**로 탑승하고 출차하면 결과 표시
 
 | 계약 | 배송지 | 기믹과 우회로 |
 | --- | --- | --- |

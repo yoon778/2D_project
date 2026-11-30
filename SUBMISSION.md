@@ -1,6 +1,8 @@
 # Dead Route 실행 안내
 
-Windows에서 Python 3.13을 설치하고 ZIP을 푼 뒤 `Dead_Route` 폴더에서 PowerShell을 엽니다.
+Windows에서 Python Launcher를 포함한 Python 3.13을 설치하고 ZIP을 풉니다. `Dead_Route` 폴더의 **`run_game.cmd`**를 더블클릭합니다. 처음에는 필요한 패키지를 내려받으므로 인터넷 연결이 필요합니다.
+
+아래는 PowerShell에서 직접 설치하거나 오류를 확인할 때 사용하는 명령입니다.
 
 ```powershell
 py -3.13 -m venv .venv
