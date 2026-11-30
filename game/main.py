@@ -1092,6 +1092,8 @@ class Renderer:
         route = []
         if player is not None:
             self.draw_district_map_routes(world.contract, map_point)
+            if one_way and world.returning and world.return_service_gate is None:
+                self.draw_map_route(world.return_route, map_point, MAP_SAFE)
             if shop_route and world.returning:
                 if world.last_delivered_stop is SHOP_STOP:
                     self.draw_map_route(SHOP_PATROL_RETURN, map_point, MAP_PICKUP)
@@ -1137,10 +1139,11 @@ class Renderer:
         pickup_x, pickup_y = map_point(*contract.pickup)
         if contract.truck_position is not None:
             picking_up = player is None or world.parcel == "waiting"
-            truck_color = MAP_PICKUP if picking_up or one_way else MAP_SAFE
+            parked = one_way and not world.returning
+            truck_color = MAP_PICKUP if picking_up or parked else MAP_SAFE
             self.draw_map_truck(pickup_x, pickup_y, truck_color)
             occupied.append((pickup_x - 11, pickup_y - 8, pickup_x + 11, pickup_y + 8))
-            truck_label = "정차 트럭" if one_way else "수령 트럭" if picking_up else "복귀 트럭"
+            truck_label = "정차 트럭" if parked else "수령 트럭" if picking_up else "복귀 트럭"
             caption((pickup_x, pickup_y), truck_label, truck_color, offset=(16, -11))
             if active_contract and player is not None and contract is SHOP_ROUND_TRIP and world.returning:
                 cover = mark_device(*map_point(*SHOP_TRUCK_COVER_PATH[-1]), "L", active=True,
@@ -1175,6 +1178,10 @@ class Renderer:
             marker = mark_device(*map_point(*world.pry_position), "G", active=opened, color=MAP_OPEN_GATE,
                                  avoid_player=True)
             caption(marker, "샛문 열림" if opened else "샛문 잠김", MAP_SAFE if opened else MAP_PAPER_INK)
+            service_open = world.return_service_gate is None
+            marker = mark_device(*map_point(*world.return_service_position), "P", active=service_open,
+                                 color=MAP_OPEN_GATE, avoid_player=True)
+            caption(marker, "정비 통로", MAP_SAFE if service_open else MAP_PAPER_INK)
         district_gate = layout is not None and layout.gate is not None
         if active_contract and (REAR_HOME_STOP in contract.stops or district_gate):
             gate_x, gate_y = map_point(*world.gate_position)
@@ -1483,6 +1490,9 @@ class Renderer:
             opened = world.pry_gate is None
             gate_label = "샛문 · 열림" if opened else "샛문 · 잠김"
             features.append(("G", gate_label, opened, MAP_OPEN_GATE))
+            service_open = world.return_service_gate is None
+            service_label = "정비 통로 · 열림" if service_open else "정비 통로 · 잠김"
+            features.append(("P", service_label, service_open, MAP_OPEN_GATE))
         if world.shutter_wall is not None:
             state = "닫힘" if world.shutter_closed else "열림"
             features.append(("S", f"주차장 셔터 · {state}", world.shutter_closed, MAP_PICKUP))
@@ -3370,7 +3380,7 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                         elif route_event == "shutter_close":
                             metal_close_sound = position
                             renderer.light = None
-                        elif route_event == "pry_open":
+                        elif route_event in ("pry_open", "return_gate_open"):
                             gate_sound = position
                             renderer.light = None
             ending = delivery_run and was_playing and world.result in ("delivered", "defeated")

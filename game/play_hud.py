@@ -6,10 +6,10 @@ import pico2d.pico2d as p
 
 if __package__:
     from .combat import MAX_STAMINA
-    from .delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
+    from .delivery import INTERACTION_RANGE, MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 else:
     from combat import MAX_STAMINA
-    from delivery import MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
+    from delivery import INTERACTION_RANGE, MANAGEMENT_STOP, SHOP_ROUND_TRIP, SHOP_STOP
 
 
 TEXT = (244, 239, 225)
@@ -251,13 +251,20 @@ class PlayHUD:
                      "boarding": "트럭 탑승 중", "departing": "트럭 출차 중"}
         if phase in cinematic:
             place = cinematic[phase]
-            guidance = "도로 막힘 · Enter 건너뛰기" if one_way and phase != "arriving" else "Enter 건너뛰기"
+            guidance = ("도로 막힘 · Enter 건너뛰기" if one_way and phase in ("parking", "disembarking")
+                        else "Enter 건너뛰기")
         elif phase == "unloading":
             place = "트럭에서 택배 수령"
             guidance = "도로 막힘 · 짐칸에서 E 길게" if one_way else "문 앞에서 E 길게"
         elif phase == "returning":
             place = "트럭으로 복귀"
-            if world.contract is SHOP_ROUND_TRIP:
+            if one_way:
+                guidance, color = "배송 완료", PAPER_GREEN
+                door = world.contract.truck_door_position
+                if (math.dist((world.player.x, world.player.y), door) <= INTERACTION_RANGE
+                        and world.return_blocked):
+                    guidance, color = "추격 중", STAMP
+            elif world.contract is SHOP_ROUND_TRIP:
                 guidance, color = truck_return_guidance(world)
             elif world.return_blocked:
                 guidance, color = "추격을 끊고 탑승", STAMP
@@ -570,9 +577,7 @@ class PlayHUD:
         self._text("배송 확인서", left, y + 30, SMALL, PAPER_MUTED)
         self._text("배달 성공" if success else "배달 실패", left - 1, y + 63, RECEIPT_TITLE,
                    PAPER_INK if success else STAMP)
-        if one_way:
-            stamp = "인계 완료"
-        elif getattr(world.contract, "truck_position", None) is not None:
+        if getattr(world.contract, "truck_position", None) is not None:
             stamp = "출차 완료"
         else:
             stamp = "복귀 확인" if world.contract.return_point is not None else "배송 확인"

@@ -1,4 +1,4 @@
-"""One-way delivery through the shutter and service alleys."""
+"""Shelter delivery and truck return through the service alleys."""
 from dataclasses import replace
 import math
 
@@ -7,6 +7,7 @@ if __package__:
     from .core import wall_blocks
     from .delivery import DeliveryWorld, INTERACTION_RANGE
     from .one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
+                                 RETURN_CONNECTOR, RETURN_PATROLS, RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
                                  SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
                                  WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
 else:
@@ -14,6 +15,7 @@ else:
     from core import wall_blocks
     from delivery import DeliveryWorld, INTERACTION_RANGE
     from one_way_layout import (FORK_PATROLS, HEAVY_PATROL, ONE_WAY_CONTRACT, PRY_GATE, PRY_POSITION,
+                                RETURN_CONNECTOR, RETURN_PATROLS, RETURN_SERVICE_GATE, RETURN_SERVICE_POSITION,
                                 SHELTER_LISTEN_POINT, TIMED_SHUTTER, WAREHOUSE_GENERATOR_POSITION,
                                 WAREHOUSE_SURFACES, WAREHOUSE_WATCH_POSITION, WARNING_START)
 
@@ -37,6 +39,8 @@ class OneWayWorld(DeliveryWorld):
     one_way = True
     contract = ONE_WAY_CONTRACT
     pry_position = PRY_POSITION
+    return_service_position = RETURN_SERVICE_POSITION
+    return_route = RETURN_CONNECTOR
     shelter_listen_point = SHELTER_LISTEN_POINT
     generator_position = WAREHOUSE_GENERATOR_POSITION
     warehouse_surfaces = WAREHOUSE_SURFACES
@@ -63,7 +67,8 @@ class OneWayWorld(DeliveryWorld):
         self.has_crowbar = False
         self.crowbar_equipped = False
         self.pry_gate = replace(PRY_GATE)
-        self.walls.append(self.pry_gate)
+        self.return_service_gate = replace(RETURN_SERVICE_GATE)
+        self.walls.extend((self.pry_gate, self.return_service_gate))
         self.timed_shutter = replace(TIMED_SHUTTER)
         self.timed_shutter_position = (
             self.timed_shutter.x + self.timed_shutter.width / 2,
@@ -73,12 +78,12 @@ class OneWayWorld(DeliveryWorld):
         self.shutter_seconds_remaining = 0.0
         self.route_sound = ()
         self._fork_patrols = []
-        for initial_route, road_route in FORK_PATROLS:
+        for initial_route, _ in FORK_PATROLS:
             (x, y), (next_x, next_y) = initial_route
             zombie = Zombie(x, y, aim_angle=math.atan2(next_y - y, next_x - x),
                             state="patrol", patrol_points=initial_route, appearance="maintenance")
             self.zombies.append(zombie)
-            self._fork_patrols.append((zombie, road_route))
+            self._fork_patrols.append(zombie)
         if HEAVY_PATROL:
             (x, y), (next_x, next_y) = HEAVY_PATROL[:2]
             self.zombies.append(Zombie(x, y, aim_angle=math.atan2(next_y - y, next_x - x),
@@ -91,7 +96,7 @@ class OneWayWorld(DeliveryWorld):
 
     @property
     def _generator_phase(self):
-        if self.result != "playing" or self.parcel != "carrying":
+        if not self.district_gimmicks_active:
             return None
         cycle = GENERATOR_OFF_SECONDS + GENERATOR_RUNNING_SECONDS
         # Simulation ticks accumulate floating-point error at the switch points.
@@ -171,7 +176,7 @@ class OneWayWorld(DeliveryWorld):
 
     def _available_interaction(self):
         action = super()._available_interaction()
-        if (action is None and self.parcel == "carrying" and self.crowbar_equipped
+        if (action is None and self.district_gimmicks_active and self.crowbar_equipped
                 and self.pry_gate is not None and self._can_change_weapons()
                 and self._near(self.pry_position, ignore_wall=self.pry_gate)):
             return ("pry_gate", self.pry_position)
@@ -180,7 +185,15 @@ class OneWayWorld(DeliveryWorld):
     def interact(self):
         interaction = self._available_interaction()
         if interaction is None or interaction[0] != "pry_gate":
-            return super().interact()
+            was_carrying = self.parcel == "carrying"
+            completed = super().interact()
+            if completed and was_carrying and self.returning:
+                self.walls.remove(self.return_service_gate)
+                self.return_service_gate = None
+                self._clear_zombie_routes()
+                self._redirect_fork_patrols(RETURN_PATROLS)
+                self.route_sound += (("return_gate_open", self.return_service_position),)
+            return completed
         self.walls.remove(self.pry_gate)
         self.pry_gate = None
         self._clear_zombie_routes()
@@ -194,14 +207,14 @@ class OneWayWorld(DeliveryWorld):
 
     def _advance_world_objects(self, dt):
         super()._advance_world_objects(dt)
-        if self.parcel != "carrying" or self.shutter_status == "closed":
+        if not self.district_gimmicks_active or self.shutter_status == "closed":
             return
         if self.shutter_status == "waiting":
-            if math.dist((self.player.x, self.player.y), WARNING_START) <= SHUTTER_TRIGGER_RANGE:
+            if self.parcel == "carrying" and math.dist((self.player.x, self.player.y), WARNING_START) <= SHUTTER_TRIGGER_RANGE:
                 self.shutter_status = "warning"
                 self.shutter_seconds_remaining = SHUTTER_WARNING_SECONDS
                 self.route_sound += (("shutter_warning", self.timed_shutter_position),)
-                self._redirect_fork_patrols()
+                self._redirect_fork_patrols(road for _, road in FORK_PATROLS)
             return
         self.shutter_seconds_remaining = max(0.0, self.shutter_seconds_remaining - dt)
         if self.shutter_seconds_remaining > 1e-9:
@@ -215,13 +228,13 @@ class OneWayWorld(DeliveryWorld):
         self._emit_noise(SHUTTER_CLOSE_NOISE, self.timed_shutter_position)
         self.route_sound += (("shutter_close", self.timed_shutter_position),)
 
-    def _redirect_fork_patrols(self):
-        for zombie, road_route in self._fork_patrols:
+    def _redirect_fork_patrols(self, routes):
+        for zombie, route in zip(self._fork_patrols, routes, strict=True):
             if not zombie.alive:
                 continue
-            zombie.patrol_points = road_route
+            zombie.patrol_points = route
             zombie.patrol_index = 0
             zombie.patrol_route = None
             if zombie.state in ("patrol", "idle") and zombie.heard_at is None:
-                # Draw the patrol onto the road without gathering it in the closing doorway.
-                zombie.heard_at = road_route[0]
+                # Move idle patrols first without replacing an active chase or sound target.
+                zombie.heard_at = route[0]

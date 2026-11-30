@@ -260,6 +260,47 @@ class FullscreenTests(unittest.TestCase):
         self.assertIn("철판길", map_labels)
         self.assertIn("흙길", map_labels)
 
+    def test_return_map_updates_the_truck_and_opens_the_service_passage(self):
+        display.configure(fullscreen=False)
+        world = OneWayWorld()
+        world.skip_route_sequence()
+        self.assertTrue(world.interact())
+        renderer = main.Renderer()
+        self.addCleanup(renderer.close)
+        renderer.combat = renderer.delivery = world
+        renderer.load_neighborhood()
+
+        def capture_map():
+            with (patch.object(renderer.font, "draw", wraps=renderer.font.draw) as labels,
+                  patch.object(renderer, "draw_map_route", wraps=renderer.draw_map_route) as paths):
+                self.render_pixels(lambda: renderer.draw_map(world.player))
+            return [call.args[2] for call in labels.call_args_list], [call.args[0] for call in paths.call_args_list]
+
+        gate = world.return_service_gate
+        labels, paths = capture_map()
+        self.assertIn("정비 통로 · 잠김", labels)
+        self.assertNotIn(world.return_route, paths)
+        self.assertIn(gate, renderer.map_walls_for(world.contract))
+
+        def light_reaches_across_the_passage():
+            x, y = world.return_service_position
+            world.player.x, world.player.y = x - 36, y
+            target = (x + 52, y)
+            renderer.follow(world.player)
+            return renderer.prepare_light(world.player, world.walls, target).lights[0].contains(target)
+
+        self.assertFalse(light_reaches_across_the_passage())
+
+        world.player.x, world.player.y = world.destination
+        self.assertTrue(world.interact())
+        self.assertEqual(world.mission_phase, "returning")
+        labels, paths = capture_map()
+        self.assertIn("정비 통로 · 열림", labels)
+        self.assertIn("복귀 트럭", labels)
+        self.assertIn(world.return_route, paths)
+        self.assertNotIn(gate, renderer.map_walls_for(world.contract))
+        self.assertTrue(light_reaches_across_the_passage())
+
     def render_pixels(self, draw, *regions):
         samples = []
 

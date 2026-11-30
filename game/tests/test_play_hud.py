@@ -2,7 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -214,6 +214,45 @@ class PlayHUDTests(unittest.TestCase):
         self.assertTrue(self.world.skip_route_sequence())
         self.assertTrue({"배달 성공", "출차 완료", f"{shop.name} · 완료", f"{rear.name} · 완료", f"{bus.name} · 완료"}
                         <= shown_text())
+
+    def test_default_delivery_hud_keeps_playing_until_truck_departure(self):
+        world = OneWayWorld()
+
+        def shown_text():
+            with (patch.object(self.hud, "_text") as text, patch.object(play_hud, "panel"),
+                  patch.object(play_hud, "fill"), patch.object(play_hud, "receipt_rule")):
+                if world.result == "delivered":
+                    self.hud.draw_result(world)
+                else:
+                    play_hud.PlayHUD._objective(self.hud, world)
+            return {call.args[0] for call in text.call_args_list}
+
+        self.assertTrue(world.skip_route_sequence())
+        self.assertTrue(world.interact())
+        stop = world.contract.stops[0]
+        self.assertIn(stop.name, shown_text())
+        world.player.x, world.player.y = stop.position
+        self.assertTrue(world.interact())
+
+        with patch.object(OneWayWorld, "return_blocked", new_callable=PropertyMock, return_value=True):
+            outside = shown_text()
+            self.assertTrue({"트럭으로 복귀", "배송 완료", "1 / 1"} <= outside)
+            self.assertFalse(any(label.endswith("E 길게") for label in outside))
+            self.assertNotIn("추격 중", outside)
+            self.assertNotIn("배달 성공", outside)
+
+            world.player.x, world.player.y = world.contract.truck_door_position
+            self.assertIn("추격 중", shown_text())
+            self.assertIsNone(world.interaction_candidate)
+
+        self.assertEqual(world.interaction_candidate, "board_truck")
+        self.assertFalse(any(label.endswith("E 길게") for label in shown_text()))
+        self.assertTrue(world.interact())
+        self.assertTrue({"트럭 탑승 중", "Enter 건너뛰기"} <= shown_text())
+        self.assertTrue(world.advance_route_sequence(world.route_sequence_duration))
+        self.assertTrue({"트럭 출차 중", "Enter 건너뛰기"} <= shown_text())
+        self.assertTrue(world.skip_route_sequence())
+        self.assertTrue({"배달 성공", "출차 완료"} <= shown_text())
 
     def test_shop_return_guidance_matches_truck_boarding(self):
         world = self.world

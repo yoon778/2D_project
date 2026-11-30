@@ -5,8 +5,8 @@ from game.combat import ATTACK_RANGE, HEAVY_ZOMBIE_APPEARANCE, Zombie
 from game.core import WALK_SPEED, Wall, wall_blocks
 from game.one_way import (CROWBAR_REACH, GENERATOR_MASK_RADIUS, GENERATOR_OFF_SECONDS, GENERATOR_RUNNING_SECONDS,
                           SHUTTER_WARNING_SECONDS, OneWayWorld)
-from game.one_way_layout import (DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, WAREHOUSE_DIRT_PATH,
-                                 WAREHOUSE_METAL_PATH, WARNING_START)
+from game.one_way_layout import (DETOUR_ROUTE, FORK_PATROLS, MAIN_ROUTE, PRY_ROUTE, RETURN_PATROLS, RETURN_ROUTE,
+                                 WAREHOUSE_DIRT_PATH, WAREHOUSE_METAL_PATH, WARNING_START)
 from game.zombie_navigation import can_walk_direct
 
 
@@ -35,28 +35,53 @@ class OneWayTests(unittest.TestCase):
             distance = math.hypot(dx, dy)
             if distance:
                 player.aim_angle = math.atan2(dy, dx)
-                self.world.update(distance / WALK_SPEED, dx, dy)
+                duration = distance / WALK_SPEED
+                ticks = math.ceil(duration)
+                for _ in range(ticks):
+                    self.world.update(duration / ticks, dx, dy)
             self.assertAlmostEqual(player.x, x, places=4)
             self.assertAlmostEqual(player.y, y, places=4)
 
-    def test_truck_stops_before_one_shelter_delivery(self):
+    def test_shelter_delivery_unlocks_shortcut_then_boarding_and_departure_complete_run(self):
         world = self.world
         self.assertEqual(len(world.available_contracts), 1)
         self.assertEqual(len(world.contract.stops), 1)
         self.assertEqual(world.mission_phase, "arriving")
         self.assertFalse(self.hold(0.50))
         self.assertEqual(world.contract.truck_door_position, world.pickup)
-        self.assertIsNone(world.contract.return_point)
+        self.assertEqual(world.contract.return_point, world.pickup)
+        gate = world.return_service_gate
+        across_gate = ((3830, 1330), (3750, 1330))
+        self.assertIn(gate, world.walls)
+        self.assertTrue(wall_blocks(*across_gate, gate))
+        self.assertFalse(can_walk_direct(*across_gate, world.walls))
         self.receive_parcel()
         self.assertEqual(world.mission_phase, "delivering")
         world.zombies.clear()
         self.walk_route(MAIN_ROUTE)
         self.assertFalse(self.hold(0.99))
         self.assertTrue(self.hold(0.01, pressed=False))
-        self.assertEqual(world.result, "delivered")
-        self.assertEqual(world.mission_phase, "finished")
+        self.assertEqual(world.result, "playing")
+        self.assertEqual(world.mission_phase, "returning")
+        self.assertEqual(world.next_stop, world.pickup)
+        self.assertIsNone(world.return_service_gate)
+        self.assertNotIn(gate, world.walls)
+        self.assertTrue(can_walk_direct(*across_gate, world.walls))
+        self.assertEqual(world.route_sound, (("return_gate_open", world.return_service_position),))
         self.assertFalse(world.can_board_truck())
         self.assertFalse(world.route_sequence_active)
+        self.walk_route(RETURN_ROUTE)
+        self.assertEqual(world.interaction_candidate, "board_truck")
+        self.assertFalse(self.hold(0.69))
+        self.assertTrue(self.hold(0.01, pressed=False))
+        self.assertEqual(world.mission_phase, "boarding")
+        self.assertTrue(world.advance_route_sequence(0.5))
+        self.assertEqual(world.mission_phase, "departing")
+        self.assertEqual(world.result, "playing")
+        self.assertFalse(world.advance_route_sequence(1.49))
+        self.assertTrue(world.advance_route_sequence(0.01))
+        self.assertEqual(world.result, "delivered")
+        self.assertEqual(world.mission_phase, "finished")
 
     def test_shutter_waits_for_actors_and_route_still_works(self):
         world = self.world
@@ -87,11 +112,55 @@ class OneWayTests(unittest.TestCase):
         self.move_to(world.pickup)
         self.walk_route(DETOUR_ROUTE)
         self.assertTrue(self.hold(1))
+        self.assertEqual(world.result, "playing")
+        self.walk_route(reversed(DETOUR_ROUTE))
+        self.assertTrue(self.hold(0.70))
+        self.assertTrue(world.skip_route_sequence())
         self.assertEqual(world.result, "delivered")
         world.reset()
         self.assertEqual(world.shutter_status, "waiting")
         self.assertNotIn(world.timed_shutter, world.walls)
         self.assertEqual(world.parcel, "waiting")
+        self.assertIn(world.return_service_gate, world.walls)
+
+    def test_delivery_moves_existing_patrols_to_return_lane_without_replacing_pursuit(self):
+        world = self.world
+        self.receive_parcel()
+        zombies = tuple(world.zombies)
+        patrols = {zombie.patrol_points: zombie for zombie in zombies if zombie.patrol_points}
+        chaser, listener = (patrols[initial] for initial, _ in FORK_PATROLS)
+        chaser.state = "chase"
+        chaser.target = world.destination
+        pending_noise = (4210, 1850)
+        listener.heard_at = pending_noise
+        self.move_to(world.destination)
+        self.assertTrue(self.hold(1))
+        self.assertEqual(tuple(world.zombies), zombies)
+        self.assertEqual((chaser.patrol_points, listener.patrol_points), RETURN_PATROLS)
+        self.assertEqual((chaser.state, chaser.target), ("chase", world.destination))
+        self.assertEqual(listener.heard_at, pending_noise)
+        self.assertTrue(all(can_walk_direct(*patrol, world.walls) for patrol in RETURN_PATROLS))
+
+    def test_return_generator_still_masks_steps_and_active_pursuit_blocks_boarding(self):
+        world = self.world
+        self.receive_parcel()
+        self.move_to(world.destination)
+        self.assertTrue(self.hold(1))
+        self.move_to(world.generator_position)
+        world.elapsed_play_time = GENERATOR_OFF_SECONDS
+        self.assertTrue(world.generator_running)
+        self.assertEqual(world._footstep_noise_radius(100), 35)
+
+        x, y = world.contract.truck_door_position
+        self.move_to((x, y))
+        chaser = Zombie(x + 60, y, state="chase", target=(x, y))
+        world.zombies.append(chaser)
+        self.assertTrue(world.return_blocked)
+        self.assertFalse(self.hold(0.70))
+        world.walls.append(Wall(x + 35, y - 10, 8, 20))
+        self.assertFalse(world.return_blocked)
+        self.assertTrue(self.hold(0.70))
+        self.assertEqual(world.mission_phase, "boarding")
 
     def test_warning_redirects_patrols_to_main_road_once(self):
         world = self.world
@@ -333,7 +402,7 @@ class OneWayTests(unittest.TestCase):
         world.zombies.clear()
         self.walk_route(PRY_ROUTE[PRY_ROUTE.index(world.pry_position) + 1:])
         self.assertTrue(self.hold(1.00))
-        self.assertEqual(world.result, "delivered")
+        self.assertEqual(world.mission_phase, "returning")
         world.reset()
         self.assertFalse(world.has_crowbar)
         self.assertEqual(world.weapon_pickup, pickup)
