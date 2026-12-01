@@ -140,10 +140,18 @@ class PlayerVisual:
             images = self.empty_images if empty_handed and key in self.empty_images else self.images
             image = images[key]
         # The crowbar fits the full cell, but extends outside some bat bounds.
-        clip = frame["cell_topleft"] if sprinting or (crowbar and not unarmed) else frame["clip_topleft"]
-        # Keep the idle-based scale for all poses of this facing.
+        full_cell = sprinting or (crowbar and not unarmed)
+        clip = frame["cell_topleft"] if full_cell else frame["clip_topleft"]
         reference_height = frame.get("scale_reference_height", frames[0]["clip_topleft"][3])
-        shown_height = clip[3] * self.metadata["display_height"] / reference_height * self.display_scale
+        pixel_scale = self.metadata["display_height"] / reference_height * self.display_scale
+        tip_columns = 0
+        if "body_clip_width" in frame and not pixel_scale.is_integer() and not full_cell and (unarmed or not fall_angle):
+            # Stretching a wider crop changes SDL's nearest-neighbour sampling on the face and legs.
+            x, y, total_width, h = clip
+            clip = (x, y, frame["body_clip_width"], h)
+            if not unarmed:
+                tip_columns = total_width - clip[2]
+        shown_height = clip[3] * pixel_scale
         left, bottom, width, height = sprite_rect(
             foot_x, foot_y, clip, frame["foot_pivot_topleft"], shown_height)
         src_x, src_top, src_width, src_height = clip
@@ -161,6 +169,14 @@ class PlayerVisual:
                                           foot_y + sine * dx + cosine * dy, width, height)
             else:
                 image.clip_draw(*source, center_x, center_y, width, height)
+                if tip_columns:
+                    # Start precisely after the integer destination rectangle used by pico2d.
+                    drawn_width = int(width)
+                    tip_width = int((src_width + tip_columns) * height / src_height) - drawn_width
+                    if tip_width:
+                        image.clip_draw_to_origin(src_x + src_width, source[1], tip_columns, src_height,
+                                                  int(center_x - width / 2) + drawn_width, center_y - height / 2,
+                                                  tip_width, height)
         finally:
             if opacity < 1:
                 image.opacify(1)

@@ -17,7 +17,7 @@ import main
 from main import (CAMERA_TIME, DELIVERY_CONTRACTS, GROUND_SCALE_Y, RETURN_PERSPECTIVE_STRENGTH,
                   NeighborhoodWall, Renderer, house_planes, screen_to_world, sdl_to_world, sorted_drawables,
                   world_to_screen)
-from player_visual import METADATA_PATH, sprite_rect
+from player_visual import METADATA_PATH, PlayerVisual, sprite_rect
 
 
 class ProjectionTests(unittest.TestCase):
@@ -380,6 +380,26 @@ class SpriteGeometryTests(unittest.TestCase):
         self.assertLessEqual(pivot_x, left + width)
         self.assertLessEqual(top, pivot_y)
         self.assertLessEqual(pivot_y, top + height)
+
+    def test_longer_bat_keeps_body_sampling_and_draws_the_tip_flush_with_the_body_crop(self):
+        bat_image = Mock(h=240)
+        unarmed_image = Mock(h=240)
+        with patch("player_visual.load_atlas", return_value=bat_image):
+            visual = PlayerVisual()
+        visual.display_scale = main.DELIVERY_CHARACTER_SCALE
+        frame = self.metadata["frames"]["right"][0]
+        visual.unarmed_images[frame["source"], False] = unarmed_image
+        for foot_x in (60, 60.75):
+            visual.draw(foot_x, 18, pose=("right", 0), unarmed=True)
+            visual.draw(foot_x, 18, pose=("right", 0))
+            body = bat_image.clip_draw.call_args.args
+            self.assertEqual(body, unarmed_image.clip_draw.call_args.args)
+            src_x, src_y, body_w, body_h, center_x, _, width, _ = body
+            self.assertEqual(body_w, frame["body_clip_width"])
+            strip = bat_image.clip_draw_to_origin.call_args.args
+            self.assertEqual(strip[:4], (src_x + body_w, src_y, frame["clip_topleft"][2] - body_w, body_h))
+            self.assertEqual(strip[4], int(center_x - width / 2) + int(width))
+        unarmed_image.clip_draw_to_origin.assert_not_called()
 
     def test_top_left_png_pivot_lands_on_screen_ground_point(self):
         # The pivot is 20px from the clip's left, 25px from its bottom.
