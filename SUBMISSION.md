@@ -65,7 +65,8 @@ py -3.13 -m venv .venv
 - 골목 쓰레기통과 일부 좀비 보행에는 PixelLab을 사용했습니다.
 - 마을의 도로, 주택, 상점, 정류장, 가로등은 프로젝트의 도트 에셋 제작 코드로 생성했습니다.
 - M 지도에 쓰는 주택·상점·정류장·차량 삽화는 ImageGen 원화에서 잘라 배치했습니다.
-- 탐색·접근·추격 배경음악과 주인공 발소리·피격, 좀비 발소리·신음·피격, 배트 스윙, 택배 수령·전달, 병 줍기·던지기·깨짐, 지도, 철문·다리 모터 소리와 차량 타격·경보는 프로젝트에서 합성했습니다.
+- 탐색·접근·추격 배경음악과 주인공 발소리·피격, 좀비 발소리·신음·피격, 배트 스윙, 택배 수령·전달, 병 줍기·던지기·깨짐, 지도, 다리 모터 소리와 차량 타격·경보는 프로젝트에서 합성했습니다.
+- 철문 개방음은 celadon_noise가 무거운 철문을 여는 현장에서 녹음한 경첩 소리를 게임에 맞게 편집했습니다. [cemeterygate1.aif 원본](https://freesound.org/people/celadon_noise/sounds/399448/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - 배트로 좀비를 때리는 두 명중음은 pasdepoisson이 나무 배트로 녹음한 소리에서 타격을 발췌해 편집했습니다. [Bat Bludgeoning 원본](https://freesound.org/people/pasdepoisson/sounds/201217/) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - 플레이 HUD에는 Noto Sans KR의 한글·기본 기호를 담은 글꼴을 사용했습니다. [글꼴 라이선스](game/assets/ui/OFL-NotoSansKR.txt)
 - 오프닝 음악은 Suno Free로 생성한 비상업 과제용 음원입니다. [Last Delivery](https://suno.com/song/b5687c1a-2534-4665-af87-6908db42325d)
