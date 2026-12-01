@@ -3520,8 +3520,10 @@ def run(smoke_test=False, *, show_opening=False, practice=False, windowed=False,
                     zombie_audio.play_bat_swing()
                 if strike_landed and bare_strike:
                     zombie_audio.play_fist_hit(pan=impact_pan)
-                elif strike_landed:
+                elif strike_landed and one_way and world.crowbar_equipped:
                     zombie_audio.play_zombie_hit(heavy=heavy_hit, pan=impact_pan)
+                elif strike_landed:
+                    zombie_audio.play_bat_hit(heavy=heavy_hit, pan=impact_pan)
                 if bat_broke:
                     zombie_audio.play_bat_break()
                 if player_hit:

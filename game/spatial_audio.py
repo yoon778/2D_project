@@ -55,6 +55,8 @@ _TRUCK_SOUNDS = frozenset(_TRUCK_CUES.values())
 _VEHICLE_SOUND = "vehicle_alarm"
 _VEHICLE_HIT_SOUND = "vehicle_hit"
 _BAT_SWING_SOUND = "bat_swing"
+_BAT_HIT_SOUND = "bat_hit"
+_HEAVY_BAT_HIT_SOUND = "bat_hit_heavy"
 _BAT_BREAK_SOUND = "bat_break"
 _FIST_HIT_SOUND = "fist_hit"
 _CABINET_SOUND = "cabinet_open"
@@ -84,6 +86,8 @@ _EFFECT_VOLUME = {
     _VEHICLE_SOUND: 76,
     _VEHICLE_HIT_SOUND: 65,
     _BAT_SWING_SOUND: 74,
+    _BAT_HIT_SOUND: 82,
+    _HEAVY_BAT_HIT_SOUND: 88,
     _BAT_BREAK_SOUND: 63,
     _FIST_HIT_SOUND: 66,
     _CABINET_SOUND: 61,
@@ -590,6 +594,10 @@ class ZombieAudio:
 
     def play_bat_swing(self):
         self._play_effect(_BAT_SWING_SOUND, 0.0)
+
+    def play_bat_hit(self, *, heavy=False, pan=0.0):
+        kind = _HEAVY_BAT_HIT_SOUND if heavy else _BAT_HIT_SOUND
+        self._play_effect(kind, 0.0, pan=pan)
 
     def play_bat_break(self):
         self._play_effect(_BAT_BREAK_SOUND, 0.0)

@@ -252,7 +252,7 @@ class ZombieAudioTests(unittest.TestCase):
         self.backend = self.enterContext(patch.object(spatial_audio, "p", Mock()))
         self.backend.Mix_QuerySpec.return_value = 1
         names = ("zombie_step", "zombie_step_heavy", "zombie_groan", "zombie_groan_heavy",
-                 "bat_swing", "zombie_hit", "zombie_hit_heavy",
+                 "bat_swing", "bat_hit", "bat_hit_heavy", "zombie_hit", "zombie_hit_heavy",
                  "player_walk", "player_run", "player_sneak", "player_hit",
                  "player_step_metal", "player_step_dirt",
                  "parcel_pickup", "parcel_drop", "bottle_pickup", "map_rustle",
@@ -457,11 +457,11 @@ class ZombieAudioTests(unittest.TestCase):
         self.backend.Mix_SetPanning.assert_not_called()
 
     def test_bat_swing_and_hit_use_independent_effect_channels(self):
-        swing, hit = self.sounds["bat_swing"], self.sounds["zombie_hit"]
+        swing, hit = self.sounds["bat_swing"], self.sounds["bat_hit"]
         self.backend.Mix_GetChunk.side_effect = (swing, hit)
         self.audio.play_bat_swing()
         self.backend.Mix_PlayChannelTimed.assert_called_once_with(-1, swing, 0, -1)
-        self.audio.play_zombie_hit()
+        self.audio.play_bat_hit()
         self.assertEqual(self.backend.Mix_PlayChannelTimed.call_args_list,
                          [call(-1, swing, 0, -1), call(-1, hit, 0, -1)])
         self.backend.Mix_HaltChannel.assert_not_called()
@@ -469,6 +469,13 @@ class ZombieAudioTests(unittest.TestCase):
         self.backend.Mix_HaltChannel.assert_not_called()
         self.audio.stop()
         self.assertEqual(self.backend.Mix_HaltChannel.call_args_list, [call(0), call(1)])
+
+    def test_heavy_bat_hit_plays_one_directional_impact(self):
+        hit = self.sounds["bat_hit_heavy"]
+        self.audio.play_bat_hit(heavy=True, pan=-1.0)
+        self.backend.Mix_VolumeChunk.assert_called_once_with(hit, 88)
+        self.backend.Mix_PlayChannelTimed.assert_called_once_with(-1, hit, 0, -1)
+        self.backend.Mix_SetPanning.assert_called_once_with(0, 255, 80)
 
     def test_heavy_zombie_hit_uses_the_low_impact_clip(self):
         hit = self.sounds["zombie_hit_heavy"]

@@ -1,4 +1,4 @@
-"""Synthesize the bat impacts for the regular and heavy zombies."""
+"""Synthesize the original zombie impact cues retained for crowbar hits."""
 from array import array
 from math import cos, exp, pi, sin, tanh
 from pathlib import Path
