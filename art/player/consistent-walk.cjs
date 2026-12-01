@@ -147,6 +147,34 @@ function drawBat(target, source, rotation, drop) {
   segment(target, source, pivot, axisEnd, grip, tip)
 }
 
+// Rasterize once at sprite resolution so the narrow neck and wider barrel
+// share a single straight axis, including the terminal cap.
+function drawTaperedBat(target, grip, tip, drop = 0) {
+  const dx = tip[0] - grip[0], dy = tip[1] - grip[1]
+  const length = Math.hypot(dx, dy), ux = dx / length, uy = dy / length
+  const left = Math.max(0, Math.floor(Math.min(grip[0], tip[0])) - 3)
+  const right = Math.min(size - 1, Math.ceil(Math.max(grip[0], tip[0])) + 3)
+  const top = Math.max(0, Math.floor(Math.min(grip[1], tip[1]) + drop) - 3)
+  const bottom = Math.min(size - 1, Math.ceil(Math.max(grip[1], tip[1]) + drop) + 3)
+  for (let y = top; y <= bottom; y++) {
+    for (let x = left; x <= right; x++) {
+      const px = x - grip[0], py = y - grip[1] - drop
+      const along = px * ux + py * uy, across = px * uy - py * ux
+      const taper = Math.max(0, Math.min(1, (along - 4) / (length - 7)))
+      const radius = 1.15 + 1.05 * taper
+      const cap = Math.max(0, -along, along - length)
+      const distance = Math.hypot(cap, across)
+      if (distance > radius) continue
+      const edge = radius - distance
+      let color = 0xbc8060ff
+      if (edge < .68) color = 0x15141bff
+      else if (across > .32) color = 0x855a47ff
+      else if (across < -.25) color = 0xe9af89ff
+      target.writeUInt32BE(color, (y * size + x) * 4)
+    }
+  }
+}
+
 function carryCrowbarAxis(facing, pixels, rotation) {
   const pivot = rotation?.pivot ?? combatRigs[facing]?.grip ?? [29, 52]
   const grip = rotation?.targetPivot ?? pivot
@@ -320,6 +348,8 @@ async function bake(facing, {renderOnly = false, overrides, gait, empty = false,
     if (crowbar) {
       const [grip, tip] = crowbarAxis.map(([x, y]) => [x, y + drop])
       drawCrowbar(target, size, grip, tip)
+    } else if (!unarmed && rig.carryBatTip) {
+      drawTaperedBat(target, rig.batRotation.pivot, rig.carryBatTip, drop)
     } else if (!unarmed) drawBat(target, parts.bat, carryRotation, drop)
   }
   const heldHand = rig.hipOutline ? cut(source, rig.bodyKeepMask) : null
@@ -496,5 +526,5 @@ async function main() {
   const facings = facing ? [facing] : Object.keys(config.facings)
   for (const facing of facings) await bake(facing)
 }
-module.exports = {drawLeg, joints, prepareWalkMirror, renderSprintAtlas, renderWalkAtlas, shiftWalkJoints}
+module.exports = {drawLeg, drawTaperedBat, joints, prepareWalkMirror, renderSprintAtlas, renderWalkAtlas, shiftWalkJoints}
 if (require.main === module) main().catch(error => {console.error(error); process.exitCode = 1})

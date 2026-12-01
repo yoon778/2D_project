@@ -7,6 +7,11 @@ const navy=new Set(['15141b','242633','323648','42495f','555d77','69728e']);
 const sourceDir=path.resolve(root,process.argv[2]||'game/assets/player');
 // Align the excluded equipment mask with the baked grip/shaft pose.
 function posedBat(source,rig){
+ if (rig.carryBatTip) {
+   const pixels = Buffer.alloc(source.length);
+   require('./consistent-walk.cjs').drawTaperedBat(pixels,rig.batRotation.pivot,rig.carryBatTip);
+   return pixels;
+ }
  if(!rig.batRotation)return source;
  const {pivot,targetPivot=pivot,degrees,axisEnd,lengthScale=1}=rig.batRotation;
  const angle=(rig.carryBatDegrees??degrees)*Math.PI/180;
