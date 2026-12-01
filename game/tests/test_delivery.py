@@ -263,8 +263,8 @@ class DeliveryTests(unittest.TestCase):
             with self.subTest(order=order):
                 self.assertTrue(world.select_contract(3))
                 self.assertIs(world.contract, contract)
-                self.assertEqual(world.pickup, contract.truck_door_position)
-                self.assertEqual(world.pickup, contract.return_point)
+                self.assertNotEqual(world.pickup, contract.truck_door_position)
+                self.assertEqual(contract.truck_door_position, contract.return_point)
                 self.assertEqual((world.player.x, world.player.y), contract.player_start)
                 self.assertEqual(world.mission_phase, "arriving")
                 self.assertEqual(world.route_sequence_duration, TRUCK_ARRIVAL_SECONDS)
@@ -295,7 +295,11 @@ class DeliveryTests(unittest.TestCase):
                 self.assertEqual(world.route_sequence_duration, 0.0)
                 arrivals.append(((world.player.x, world.player.y), world.parcel, world.truck_footprint,
                                  world.remaining_stops, world.two_stop_unlocked))
-                self.assertTrue(can_walk_direct(contract.player_start, world.pickup, world.walls))
+                corner = (world.pickup[0], contract.player_start[1])
+                self.assertTrue(can_walk_direct(contract.player_start, corner, world.walls))
+                self.assertTrue(can_walk_direct(corner, world.pickup, world.walls))
+                self.assertIsNone(world.interaction_target)
+                world.player.x, world.player.y = world.pickup
                 self.assertFalse(world.skip_route_sequence())
                 self.assertFalse(self.hold_e(0.50))
                 self.assertFalse(self.hold_e(.49, pressed=True))
@@ -309,21 +313,21 @@ class DeliveryTests(unittest.TestCase):
                 self.assertEqual((world.mission_phase, world.parcel), ("delivering", "carrying"))
                 self.assertEqual(world.completed_stops, {order[0]})
                 self.assertFalse(self.hold_e(1.00, pressed=True))
-                world.player.x, world.player.y = world.pickup
+                world.player.x, world.player.y = contract.truck_door_position
                 self.assertFalse(world.can_board_truck())
                 for stop in order[1:]:
                     world.player.x, world.player.y = stop.position
                     self.assertTrue(self.hold_e(1.00, pressed=True))
                 self.assertEqual(world.mission_phase, "returning")
                 self.assertEqual(world.completed_stops, set(order))
-                self.assertEqual(world.next_stop, world.pickup)
+                self.assertEqual(world.next_stop, contract.return_point)
 
                 world.zombies.clear()
                 world.player.x, world.player.y = 2460, 2285
                 world.update(0.02)
                 self.assertFalse(world.can_board_truck())
                 self.assertEqual(world.result, "playing")
-                world.player.x, world.player.y = world.pickup
+                world.player.x, world.player.y = contract.truck_door_position
                 world.update(0.02)
                 self.assertEqual(world.result, "playing")
                 self.assertFalse(self.hold_e(.69, pressed=True))
@@ -390,16 +394,53 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual((world.mission_phase, world.parcel), ("unloading", "waiting"))
         self.assertEqual(world.walls.count(world.truck_wall), 1)
 
+    def test_parked_truck_pickup_requires_stopping_at_the_rear_bumper(self):
+        world = self.world
+        for number in (1, 2, 3, 4):
+            with self.subTest(contract=number):
+                self.assertTrue(world.select_playable_contract(number))
+                self.assertTrue(world.skip_route_sequence())
+                self.assertIsNone(world.interaction_candidate)
+                self.assertFalse(self.hold_e(.50, pressed=True))
+                rear_x = world.truck_wall.x + world.truck_wall.width
+                pickup_x, pickup_y = world.pickup
+                for position in (world.contract.truck_door_position, (rear_x - 8, pickup_y),
+                                 (pickup_x, pickup_y + 25), (pickup_x + 18, pickup_y)):
+                    world.player.x, world.player.y = position
+                    self.assertIsNone(world.interaction_candidate)
+                world.player.x, world.player.y = world.contract.player_start
+                for x, y in ((pickup_x, world.player.y), world.pickup):
+                    dx, dy = x - world.player.x, y - world.player.y
+                    world.player.aim_angle = math.atan2(dy, dx)
+                    world.update(math.hypot(dx, dy) / WALK_SPEED, dx, dy)
+                    self.assertAlmostEqual(world.player.x, x)
+                    self.assertAlmostEqual(world.player.y, y)
+                # Even holding movement into the cargo bay stops at the bumper.
+                world.player.aim_angle = math.pi
+                world.update(.25, axis_x=-1)
+                stance = world.player.x, world.player.y
+                self.assertAlmostEqual(stance[0], rear_x + PLAYER_RADIUS)
+                self.assertEqual(world.interaction_candidate, "pickup")
+                for interrupt in ({"held": False}, {"moving": True}, {"damaged": True}):
+                    self.assertFalse(self.hold_e(.25, pressed=True))
+                    self.assertFalse(self.hold_e(.25, **interrupt))
+                    self.assertEqual((world.interaction_progress, world.parcel), (0, "waiting"))
+                self.assertFalse(self.hold_e(.49, pressed=True))
+                self.assertTrue(self.hold_e(.01))
+                self.assertEqual((world.player.x, world.player.y), stance)
+                self.assertEqual(world.parcel, "carrying")
+
     def test_shop_round_trip_boarding_requires_clear_local_exit_and_continuous_hold(self):
         world = self.world
         self.assertTrue(world.select_contract(3))
         self.assertTrue(world.skip_route_sequence())
         world.zombies.clear()
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(self.hold_e(.5, pressed=True))
         for stop in world.contract.stops:
             world.player.x, world.player.y = stop.position
             self.assertTrue(self.hold_e(1.0, pressed=True))
-        door_x, door_y = world.pickup
+        door_x, door_y = world.contract.truck_door_position
         world.player.x, world.player.y = door_x + 43, door_y
         self.assertFalse(world.can_board_truck())
         world.player.x = door_x + 41
@@ -459,7 +500,7 @@ class DeliveryTests(unittest.TestCase):
                 first = order[0]
                 world.player.x, world.player.y = first.position
                 self.assertIsNone(world.interaction_target)
-                world.player.x, world.player.y = contract.player_start
+                world.player.x, world.player.y = world.pickup if contract.truck_position else contract.player_start
                 self.assertEqual(world.interaction_target, world.pickup)
                 self.assertTrue(world.interact())
 

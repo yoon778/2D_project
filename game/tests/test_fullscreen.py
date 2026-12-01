@@ -205,6 +205,7 @@ class FullscreenTests(unittest.TestCase):
         display.configure(fullscreen=False)
         world = OneWayWorld()
         world.skip_route_sequence()
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(world.interact())
         # Moving sprites may legitimately cover the paint at a sample point.
         world.zombies.clear()
@@ -268,6 +269,7 @@ class FullscreenTests(unittest.TestCase):
         display.configure(fullscreen=False)
         world = OneWayWorld()
         world.skip_route_sequence()
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(world.interact())
         renderer = main.Renderer()
         self.addCleanup(renderer.close)
@@ -347,6 +349,7 @@ class FullscreenTests(unittest.TestCase):
               patch.object(renderer.combat_visual, "draw_attack", wraps=renderer.combat_visual.draw_attack) as attack):
             render()
             self.assertEqual(movement.call_args.kwargs, {"empty_handed": True})
+            world.player.x, world.player.y = world.pickup
             self.assertTrue(world.interact())
             world.player.x, world.player.y = world.weapon_pickup
             self.assertTrue(world.pick_up_weapon())

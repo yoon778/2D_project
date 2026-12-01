@@ -11,6 +11,7 @@ class WarehousePowerTests(unittest.TestCase):
         self.world = DeliveryWorld()
         self.world.select_playable_contract(2)
         self.world.skip_route_sequence()
+        self.move_to(self.world.pickup)
 
     def hold(self, seconds, *, pressed=True, held=True, moving=False, damaged=False):
         return self.world.update_interaction(

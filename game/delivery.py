@@ -118,6 +118,13 @@ _SHOP_TRUCK_DOOR = (2290.0, 951.0)
 _DISTRICT_TRUCK_POSITION = (960.0, 110.0)
 _DISTRICT_TRUCK_DOOR = (960.0, 144.0)
 _DISTRICT_PLAYER_START = (985.0, 144.0)
+_SHELTER_TRUCK_POSITION = (980.0, 110.0)
+
+
+def truck_cargo_position(center):
+    """Ground contact point for picking up a parcel at the rear of the truck."""
+    x, y = center
+    return x + _TRUCK_SIZE[0] / 2 + PLAYER_RADIUS + 2, y
 
 
 @dataclass(frozen=True)
@@ -199,7 +206,7 @@ SHOP_ROUND_TRIP = DeliveryContract(
     (*_ROUND_TRIP_SHOP_STARTS, (2020, 1335), (2370, 1465), _BRIDGE_SOUTHEAST_ZOMBIE_START,
      *_SHOP_TERMINAL_ZOMBIE_STARTS),
     (SHOP_STOP, MANAGEMENT_STOP, SHOP_TERMINAL_STOP),
-    player_start=(2315.0, 951.0), pickup=_SHOP_TRUCK_DOOR, return_point=_SHOP_TRUCK_DOOR,
+    player_start=(2315.0, 951.0), pickup=truck_cargo_position(_SHOP_TRUCK_POSITION), return_point=_SHOP_TRUCK_DOOR,
     truck_position=_SHOP_TRUCK_POSITION, number=4, preview_file="04-bridge.png",
     bat_max_uses=10, weapon_pickup=(2636.0, 1128.0),
 )
@@ -218,7 +225,8 @@ REPAIR_ROUND_TRIP = DeliveryContract(
     REPAIR_DESK_STOP.position,
     ((820, 520), (865, 570), (1390, 1090), (1590, 1158), (80, 700), (1245, 310), (2040, 1470), (2480, 1480)),
     (REPAIR_DESK_STOP, PARTS_DEPOT_STOP),
-    player_start=_DISTRICT_PLAYER_START, pickup=_DISTRICT_TRUCK_DOOR, return_point=_DISTRICT_TRUCK_DOOR,
+    player_start=_DISTRICT_PLAYER_START, pickup=truck_cargo_position(_DISTRICT_TRUCK_POSITION),
+    return_point=_DISTRICT_TRUCK_DOOR,
     truck_position=_DISTRICT_TRUCK_POSITION, number=1, layout=REPAIR_YARD, preview_file="01-repair-yard.png",
     bat_max_uses=8, weapon_pickup=(954.0, 666.0),
 )
@@ -228,15 +236,17 @@ WAREHOUSE_ROUND_TRIP = DeliveryContract(
     ((870, 650), (907, 692), (1260, 620), (1085, 975), (1590, 823), (425, 930),
      (1638, 1420), (1885, 1220)),
     (SHIPPING_OFFICE_STOP, COLD_STORAGE_STOP),
-    player_start=_DISTRICT_PLAYER_START, pickup=_DISTRICT_TRUCK_DOOR, return_point=_DISTRICT_TRUCK_DOOR,
+    player_start=_DISTRICT_PLAYER_START, pickup=truck_cargo_position(_DISTRICT_TRUCK_POSITION),
+    return_point=_DISTRICT_TRUCK_DOOR,
     truck_position=_DISTRICT_TRUCK_POSITION, number=2, layout=WAREHOUSE, preview_file="02-warehouse.png",
     bat_max_uses=7, weapon_pickup=(818.0, 527.0),
 )
 SHELTER_ROUND_TRIP = DeliveryContract(
     "대피소 실내 배달", "대피소 안 보급실에 택배를 전달하고 트럭으로 돌아오기", "보통",
     SHELTER_SUPPLY_STOP.position, ((1170, 390), (480, 570), (1450, 755), (1150, 1235), (1860, 1245)),
-    (SHELTER_SUPPLY_STOP,), player_start=(1005.0, 144.0), pickup=(980.0, 144.0), return_point=(980.0, 144.0),
-    truck_position=(980.0, 110.0), number=3, layout=INTERIOR_DELIVERY, preview_file="03-shelter.png",
+    (SHELTER_SUPPLY_STOP,), player_start=(1005.0, 144.0), pickup=truck_cargo_position(_SHELTER_TRUCK_POSITION),
+    return_point=(980.0, 144.0),
+    truck_position=_SHELTER_TRUCK_POSITION, number=3, layout=INTERIOR_DELIVERY, preview_file="03-shelter.png",
     bat_max_uses=8, weapon_pickup=(624.0, 482.0),
 )
 PLAYABLE_CONTRACTS = {contract.number: contract
@@ -972,6 +982,12 @@ class DeliveryWorld(CombatWorld):
         if self.result != "playing" or self.player_hp <= 0 or self.route_sequence_active:
             return None
         origin = (self.player.x, self.player.y)
+        if self.parcel == "waiting" and self.truck_wall is not None:
+            # The hands can reach the cargo only from the pavement just behind the rear bumper.
+            rear_x = self.truck_wall.x + self.truck_wall.width
+            gap = origin[0] - rear_x
+            if not (PLAYER_RADIUS - 1e-6 <= gap <= PLAYER_RADIUS + 8 and abs(origin[1] - self.pickup[1]) <= 11):
+                return None
         targets = ((self.pickup,) if self.parcel == "waiting"
                    else (stop.position for stop in self.remaining_stops))
         return next((target for target in targets

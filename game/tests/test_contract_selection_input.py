@@ -48,7 +48,7 @@ def focus_lost():
 
 
 class ContractSelectionTests(unittest.TestCase):
-    def replay(self, batches):
+    def replay(self, batches, *, at_cargo_door=False):
         clock = (i / 20 for i in count())
         batches = iter(batches)
         snapshots = []
@@ -66,6 +66,8 @@ class ContractSelectionTests(unittest.TestCase):
 
         def draw(renderer, player, walls, target, focused):
             world = renderer.delivery
+            if at_cargo_door and world.mission_phase == "unloading" and snapshots[-1][3] == "arriving":
+                world.player.x, world.player.y = world.pickup
             snapshots.append((
                 renderer.choosing_delivery, renderer.delivery_preview, world.contract.number,
                 world.mission_phase, world.attack_count, renderer.cursor,
@@ -111,7 +113,7 @@ class ContractSelectionTests(unittest.TestCase):
             (key(p.SDL_KEYUP, p.SDLK_e), key(p.SDL_KEYDOWN, p.SDLK_e)),
             *[()] * 10,
             (key(p.SDL_KEYUP, p.SDLK_e), *click((900, 256))),
-        ])
+        ], at_cargo_door=True)
         self.assertEqual(frames[0][:5], (False, 0, 1, "arriving", 0))
         self.assertTrue(all(frame[3:5] == ("unloading", 0) for frame in frames[1:14]))
         self.assertEqual(frames[-1][3:5], ("delivering", 1))

@@ -32,7 +32,7 @@ from player_visual import PlayerVisual, load_atlas
 from spatial_audio import AudioSettings, ZombieAudio, ZombieFootstep
 from town_map_art import MAP_ICON_ATLAS_SIZE, MAP_ICON_CLIPS
 from town_map_art import draw_base as draw_map_base, place_label as place_map_label
-from truck_sequence import TRUCK_WIDTH, TruckVisual, courier_step, pickup_facing, pickup_frame, truck_bounds
+from truck_sequence import PICKUP_DOORS, TRUCK_WIDTH, TruckVisual, courier_step, pickup_frame, truck_bounds
 import opening
 
 WINDOW_WIDTH = 1280
@@ -675,7 +675,7 @@ class Renderer:
         self.truck_visual = TruckVisual(BASE_DIR / "assets/vehicles")
         truck_alpha = load_wall_alpha(BASE_DIR / "assets/vehicles/delivery-truck.png")
         self.truck_alpha = {}
-        for door in ("closed", "cargo", "cargo_empty"):
+        for door in ("closed", *PICKUP_DOORS):
             left = self.truck_visual.frame_x(door)
             self.truck_alpha[door] = tuple(row[left:left + TRUCK_WIDTH] for row in truck_alpha)
         self.reset_streetlights()
@@ -1136,9 +1136,10 @@ class Renderer:
             occupied.append((hx - radius, hy - radius, hx + radius, hy + radius))
             caption(route[0], "내 위치", MAP_PLAYER_INK, offset=(radius + 6, -11))
 
-        pickup_x, pickup_y = map_point(*contract.pickup)
+        picking_up = player is None or world.parcel == "waiting"
+        truck_marker = contract.truck_door_position if contract.truck_position and not picking_up else contract.pickup
+        pickup_x, pickup_y = map_point(*truck_marker)
         if contract.truck_position is not None:
-            picking_up = player is None or world.parcel == "waiting"
             parked = one_way and not world.returning
             truck_color = MAP_PICKUP if picking_up or parked else MAP_SAFE
             self.draw_map_truck(pickup_x, pickup_y, truck_color)
@@ -2484,7 +2485,7 @@ class Renderer:
         crowbar_equipped = one_way and delivery.crowbar_equipped
         if pickup_index is not None and not (delivery.unarmed or crowbar_equipped):
             scale = self.player_visual.metadata["display_height"] / 64 * self.player_visual.display_scale
-            pickup_pose = (foot, pickup_facing(origin, delivery.contract.truck_door_position), pickup_index, scale)
+            pickup_pose = (foot, pickup_index, scale)
         combat = getattr(self, "combat", None)
         attack = combat.attack if combat is not None else None
         courier_style = {"empty_handed": delivery.parcel != "carrying"} if delivery is not None else {}
@@ -2494,6 +2495,7 @@ class Renderer:
         stations = ()
         weapons = ()
         truck_reveal = 0.0
+        truck_interaction_point = None
         playable = delivery is not None and (one_way or delivery.contract is PLAYABLE_CONTRACTS.get(delivery.contract.number))
         expanded_outlines = playable and delivery.contract is not SHELTER_ROUND_TRIP
         active_device_outline = INTERACTION_OUTLINE if expanded_outlines and delivery.district_gimmicks_active else None
@@ -2502,11 +2504,14 @@ class Renderer:
         if delivery is not None:
             power_nodes = {position: action for action, position in delivery.warehouse_power_nodes.items()}
             if truck is not None:
-                door = delivery.contract.truck_door_position
+                truck_interaction_point = delivery.pickup if phase == "unloading" else delivery.contract.truck_door_position
                 if delivery.route_sequence_active:
                     truck_reveal = 1.0
-                elif self.nearby_light.contains(door):
-                    truck_reveal = min(1.0, max(0.0, (self.nearby_light.radius - math.dist(origin, door)) / 40))
+                else:
+                    visible_doors = (point for point in (delivery.pickup, delivery.contract.truck_door_position)
+                                     if self.nearby_light.contains(point))
+                    distance = min((math.dist(origin, point) for point in visible_doors), default=math.inf)
+                    truck_reveal = min(1.0, max(0.0, (self.nearby_light.radius - distance) / 40))
             if delivery.parcel == "waiting":
                 stations = (delivery.pickup,) if truck is None else ()
             else:
@@ -2639,8 +2644,8 @@ class Renderer:
                 self.draw_lit_prop(actor, self.streetlamp_image)
             elif kind == "truck":
                 door = "closed"
-                if phase == "unloading":
-                    door = "cargo_empty" if pickup_index is not None and pickup_index >= 2 else "cargo"
+                if pickup_index is not None:
+                    door = PICKUP_DOORS[pickup_index]
                 elif truck_step is not None:
                     door = "cab"
                 bounds = truck_bounds(self.project, actor)
@@ -2652,10 +2657,7 @@ class Renderer:
                     ready = (expanded_outlines and not defeated
                              and (phase == "unloading" or returning_ready))
                     self.draw_parked_truck(bounds, door, truck_reveal,
-                                           highlight_at=delivery.contract.truck_door_position if ready else None)
-                if pickup_pose is not None:
-                    # The courier leans over the hatch while the body of the truck covers their legs.
-                    self.truck_visual.draw_pickup(*pickup_pose, upper_body=True)
+                                           highlight_at=truck_interaction_point if ready else None)
             elif kind == "wall":
                 texture = getattr(actor, "texture", None)
                 if texture == "delivery-truck":

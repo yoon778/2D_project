@@ -68,6 +68,7 @@ class HeavyZombieTests(unittest.TestCase):
         world = DeliveryWorld()
         self.assertTrue(world.select_contract(3))
         self.assertTrue(world.skip_route_sequence())
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(hold_interaction(world, 0.5))
         # Isolate the parking group from the other shop enemies.
         world.zombies = [zombie for zombie in world.zombies[len(world.contract.zombie_starts):]

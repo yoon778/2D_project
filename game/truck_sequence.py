@@ -7,8 +7,8 @@ from player_visual import load_atlas
 
 
 TRUCK_WIDTH, TRUCK_HEIGHT = 96, 64
-_VEHICLE_CELLS = ("closed", "cab", "cargo", "cargo_empty")
-_PICKUP_FACINGS = ("left", "right", "front")
+_VEHICLE_CELLS = ("closed", "cab", "cargo", "cargo_empty", "cargo_opening", "cargo_closing")
+PICKUP_DOORS = ("cargo_opening", "cargo", "cargo_empty", "cargo_closing")
 
 
 @dataclass(frozen=True)
@@ -53,13 +53,6 @@ def pickup_frame(progress):
     return min(3, max(0, int(progress * 4)))
 
 
-def pickup_facing(origin, door):
-    dx, dy = door[0] - origin[0], door[1] - origin[1]
-    if abs(dx) < abs(dy) * .55:
-        return "front"
-    return "left" if dx <= 0 else "right"
-
-
 def truck_bounds(project, footprint):
     x, y, width, _ = footprint
     left, bottom = project(x, y)
@@ -80,11 +73,8 @@ class TruckVisual:
     def draw(self, bounds, door):
         self.image.clip_draw_to_origin(self.frame_x(door), 0, TRUCK_WIDTH, TRUCK_HEIGHT, *bounds)
 
-    def draw_pickup(self, foot, facing, index, scale, *, upper_body=False):
-        row = _PICKUP_FACINGS.index(facing)
+    def draw_pickup(self, foot, index, scale):
         x, y = foot
-        height = 53 if upper_body else 80
-        crop_bottom = 80 - height
-        self.pickup.clip_draw_to_origin(index * 80, 160 - row * 80 + crop_bottom, 80, height,
-                                        x - 40 * scale, y + (crop_bottom - 8) * scale,
-                                        80 * scale, height * scale)
+        # The top row faces the rear of the west-facing truck.
+        self.pickup.clip_draw_to_origin(index * 80, 160, 80, 80, x - 40 * scale, y - 8 * scale,
+                                        80 * scale, 80 * scale)

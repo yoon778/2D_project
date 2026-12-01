@@ -108,6 +108,7 @@ class DistrictGimmickTests(unittest.TestCase):
         world = self.world
         self.assertTrue(world.select_contract(3))
         self.assertTrue(world.skip_route_sequence())
+        self.move(world.pickup)
         self.assertTrue(self.hold(0.50))
         world.zombies = [zombie for zombie in world.zombies
                          if math.dist((zombie.x, zombie.y), SHOP_TERMINAL_STOP.position) < 100]
@@ -185,6 +186,7 @@ class DistrictGimmickTests(unittest.TestCase):
             with self.subTest(patrol_elapsed=patrol_elapsed):
                 self.assertTrue(world.select_contract(3))
                 self.assertTrue(world.skip_route_sequence())
+                self.move(world.pickup)
                 self.assertTrue(self.hold(.50))
                 patrols = [zombie for zombie in world.zombies if zombie.patrol_points in _SHOP_SIDE_PATROLS.values()]
                 self.assertEqual(len(patrols), 2)
@@ -221,10 +223,12 @@ class DistrictGimmickTests(unittest.TestCase):
         world = self.world
         self.assertTrue(world.select_contract(3))
         self.assertTrue(world.skip_route_sequence())
+        self.move(world.pickup)
         self.assertTrue(self.hold(.50))
         patrols = [zombie for zombie in world.zombies if zombie.patrol_points in _SHOP_SIDE_PATROLS.values()]
         self.assertEqual(len(patrols), 2)
         door_x, door_y = world.contract.truck_door_position
+        self.walk((world.pickup[0], door_y), sneak=True)
         self.walk((door_x - 10, door_y), sneak=True)
         self.assertTrue(world.pick_up_bottle())
         for point in ((2383, door_y), (2383, 875), (2053, 875)):

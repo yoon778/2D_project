@@ -14,6 +14,7 @@ class RepairGateCloseTests(unittest.TestCase):
         self.assertTrue(self.world.select_playable_contract(1))
         self.assertTrue(self.world.skip_route_sequence())
         self.world.zombies.clear()
+        self.world.player.x, self.world.player.y = self.world.pickup
         self.assertTrue(self.world.interact())
         self.gate = self.world.repair_gate_wall
         self.gate_x, self.gate_y = self.world.gate_position

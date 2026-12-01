@@ -86,13 +86,28 @@ def truck_frame(door):
         draw.polygon(((23, 19), (20, 17), (17, 11), (19, 9), (25, 12), (27, 20)), fill=BLUE, outline=INK)
         draw.line((19, 13, 24, 18), fill=PALE_BLUE)
         draw.polygon(((25, 24), (30, 23), (32, 25), (31, 28), (26, 28)), fill=(159, 113, 74))
-    if door in ("cargo", "cargo_empty"):
-        draw.polygon(((42, 11), (66, 11), (63, 23), (41, 23)), fill=INK)
-        draw.line((42, 22, 63, 22), fill=(171, 123, 77))
-        draw.polygon(((43, 11), (67, 11), (73, 4), (49, 4)), fill=ROOF, outline=INK)
-        draw.line((48, 7, 68, 7), fill=(232, 209, 163))
-        if door == "cargo":
-            parcel(draw, 45, 11, 12)
+    if door in ("cargo", "cargo_empty", "cargo_opening", "cargo_closing"):
+        # The loading bay occupies the east end plane. Its sill follows the
+        # rear bumper, while the side panel and roof keep their closed outlines.
+        draw.polygon(((86, 21), (94, 13), (94, 41), (86, 49)), fill=INK)
+        draw.polygon(((87, 22), (93, 16), (93, 39), (87, 45)), fill=(46, 38, 37))
+        draw.polygon(((92, 18), (93, 16), (93, 39), (92, 40)), fill=(74, 57, 48))
+        draw.polygon(((87, 42), (93, 36), (93, 40), (87, 46)), fill=(103, 76, 54))
+        draw.line((87, 46, 93, 40), fill=(196, 164, 114))
+        if door in ("cargo_opening", "cargo"):
+            # Keep this parcel inside the jamb so its silhouette never crosses the roof.
+            draw.polygon(((87, 36), (90, 32), (92, 32), (92, 38), (88, 42), (87, 41)),
+                         fill=(153, 95, 49))
+            draw.polygon(((87, 36), (90, 32), (92, 32), (89, 36)), fill=(228, 177, 111))
+            draw.line((89, 37, 89, 40), fill=(239, 195, 132))
+
+        # As the shutter lifts, its metal slats stack under the rear header.
+        lip_y = 34 if door in ("cargo_opening", "cargo_closing") else 24
+        draw.polygon(((87, 21), (93, 15), (93, lip_y - 6), (87, lip_y)), fill=SAND)
+        for row in range(22, lip_y, 4):
+            draw.line((87, row, 93, row - 6), fill=(193, 170, 127))
+        draw.line((87, lip_y, 93, lip_y - 6), fill=(112, 90, 67))
+        draw.line((91, 45, 94, 42), fill=(167, 71, 50))
     return image
 
 
@@ -130,10 +145,15 @@ def courier_atlas():
     return out
 
 
+def truck_atlas():
+    doors = ("closed", "cab", "cargo", "cargo_empty", "cargo_opening", "cargo_closing")
+    truck = Image.new("RGBA", (96 * len(doors), 64))
+    for index, door in enumerate(doors):
+        truck.alpha_composite(truck_frame(door), (index * 96, 0))
+    return truck
+
+
 if __name__ == "__main__":
     VEHICLES.mkdir(parents=True, exist_ok=True)
-    truck = Image.new("RGBA", (384, 64))
-    for index, door in enumerate(("closed", "cab", "cargo", "cargo_empty")):
-        truck.alpha_composite(truck_frame(door), (index * 96, 0))
-    truck.save(VEHICLES / "delivery-truck.png")
+    truck_atlas().save(VEHICLES / "delivery-truck.png")
     courier_atlas().save(VEHICLES / "courier-pickup.png")

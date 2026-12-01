@@ -16,6 +16,7 @@ class ParkingShutterTests(unittest.TestCase):
     def collect_parcels(self):
         world = self.world
         self.assertTrue(world.skip_route_sequence())
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(self.hold(0.5, pressed=True))
         self.assertEqual(world.mission_phase, "delivering")
 

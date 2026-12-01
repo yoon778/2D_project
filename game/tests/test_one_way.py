@@ -26,7 +26,7 @@ class OneWayTests(unittest.TestCase):
     def receive_parcel(self):
         world = self.world
         self.assertTrue(world.skip_route_sequence())
-        self.move_to(world.contract.truck_door_position)
+        self.move_to(world.pickup)
         self.assertTrue(self.hold(0.50))
 
     def walk_route(self, points):
@@ -49,14 +49,16 @@ class OneWayTests(unittest.TestCase):
         self.assertEqual(len(world.contract.stops), 1)
         self.assertEqual(world.mission_phase, "arriving")
         self.assertFalse(self.hold(0.50))
-        self.assertEqual(world.contract.truck_door_position, world.pickup)
-        self.assertEqual(world.contract.return_point, world.pickup)
+        self.assertEqual(world.contract.truck_door_position, world.contract.return_point)
+        self.assertNotEqual(world.contract.return_point, world.pickup)
         gate = world.return_service_gate
         across_gate = ((3830, 1330), (3750, 1330))
         self.assertIn(gate, world.walls)
         self.assertTrue(wall_blocks(*across_gate, gate))
         self.assertFalse(can_walk_direct(*across_gate, world.walls))
-        self.receive_parcel()
+        self.assertTrue(world.skip_route_sequence())
+        self.walk_route(((world.pickup[0], world.player.y), world.pickup))
+        self.assertTrue(self.hold(0.50))
         self.assertEqual(world.mission_phase, "delivering")
         world.zombies.clear()
         self.walk_route(MAIN_ROUTE)
@@ -64,7 +66,7 @@ class OneWayTests(unittest.TestCase):
         self.assertTrue(self.hold(0.01, pressed=False))
         self.assertEqual(world.result, "playing")
         self.assertEqual(world.mission_phase, "returning")
-        self.assertEqual(world.next_stop, world.pickup)
+        self.assertEqual(world.next_stop, world.contract.return_point)
         self.assertIsNone(world.return_service_gate)
         self.assertNotIn(gate, world.walls)
         self.assertTrue(can_walk_direct(*across_gate, world.walls))
@@ -185,7 +187,7 @@ class OneWayTests(unittest.TestCase):
         self.walk_route(DETOUR_ROUTE)
         self.assertTrue(self.hold(1))
         self.assertEqual(world.result, "playing")
-        self.walk_route(reversed(DETOUR_ROUTE))
+        self.walk_route((*reversed(DETOUR_ROUTE[1:]), world.contract.return_point))
         self.assertTrue(self.hold(0.70))
         self.assertTrue(world.skip_route_sequence())
         self.assertEqual(world.result, "delivered")

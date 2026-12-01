@@ -214,7 +214,7 @@ class MapProjectionTests(unittest.TestCase):
         left, bottom, scale = renderer._map_layout(*main.PLAY_MAP_VIEWPORT)
 
         for parcel, point, pin_method in (
-            ("waiting", world.contract.truck_door_position, "draw_map_truck"),
+            ("waiting", world.pickup, "draw_map_truck"),
             ("carrying", world.contract.stops[0].position, "draw_map_pin"),
         ):
             with self.subTest(parcel=parcel):

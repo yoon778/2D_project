@@ -11,6 +11,7 @@ class ShelterCabinetTests(unittest.TestCase):
         self.assertTrue(world.select_playable_contract(3))
         self.assertTrue(world.skip_route_sequence())
         if collect_parcel:
+            world.player.x, world.player.y = world.pickup
             self.assertTrue(world.interact())
         x, y = world.cabinet_position
         world.player.x, world.player.y = (x, y - 26)

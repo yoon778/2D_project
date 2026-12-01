@@ -38,6 +38,7 @@ class PlayHUDTests(unittest.TestCase):
     def test_one_way_hud_keeps_objective_without_automatic_route_advice(self):
         world = OneWayWorld()
         self.assertTrue(world.skip_route_sequence())
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(world.interact())
         shutter_x, shutter_y = world.timed_shutter_position
 
@@ -193,7 +194,8 @@ class PlayHUDTests(unittest.TestCase):
         self.assertTrue(self.world.advance_route_sequence(self.world.route_sequence_duration))
         self.assertIn("트럭에서 내리는 중", shown_text())
         self.assertTrue(self.world.skip_route_sequence())
-        self.assertIn("트럭에서 택배 수령", shown_text())
+        self.assertTrue({"트럭에서 택배 수령", "오른쪽 뒷문에서 E 길게"} <= shown_text())
+        self.world.player.x, self.world.player.y = self.world.pickup
         self.assertTrue(self.world.interact())
         self.assertTrue({"배송지 선택", "0 / 3"} <= shown_text())
         shop, rear, bus = self.world.contract.stops
@@ -228,6 +230,7 @@ class PlayHUDTests(unittest.TestCase):
             return {call.args[0] for call in text.call_args_list}
 
         self.assertTrue(world.skip_route_sequence())
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(world.interact())
         stop = world.contract.stops[0]
         self.assertIn(stop.name, shown_text())
@@ -258,6 +261,7 @@ class PlayHUDTests(unittest.TestCase):
         world = self.world
         self.assertTrue(world.select_playable_contract(4))
         self.assertTrue(world.skip_route_sequence())
+        world.player.x, world.player.y = world.pickup
         self.assertTrue(world.interact())
         for stop in world.contract.stops:
             world.player.x, world.player.y = stop.position
@@ -286,6 +290,7 @@ class PlayHUDTests(unittest.TestCase):
             with self.subTest(last=last):
                 self.assertTrue(world.select_playable_contract(4))
                 self.assertTrue(world.skip_route_sequence())
+                world.player.x, world.player.y = world.pickup
                 self.assertTrue(world.interact())
                 order = (*(stop for stop in world.contract.stops if stop is not last), last)
                 for stop in order:

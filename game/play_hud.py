@@ -257,7 +257,7 @@ class PlayHUD:
                         else "Enter 건너뛰기")
         elif phase == "unloading":
             place = "트럭에서 택배 수령"
-            guidance = "도로 막힘 · 짐칸에서 E 길게" if one_way else "문 앞에서 E 길게"
+            guidance = "오른쪽 뒷문에서 E 길게"
         elif phase == "returning":
             place = "트럭으로 복귀"
             if one_way:

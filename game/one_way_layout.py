@@ -1,10 +1,12 @@
 """Shelter delivery and truck return in the eastern shop district."""
 
 if __package__:
-    from .delivery import DeliveryContract, DeliveryStop, SHOP_TOWN_ROADS, SHOP_TOWN_SIZE, SHOP_TOWN_WALLS
+    from .delivery import (DeliveryContract, DeliveryStop, SHOP_TOWN_ROADS, SHOP_TOWN_SIZE,
+                          SHOP_TOWN_WALLS, truck_cargo_position)
     from .delivery_layouts import DeliveryLayout, InteriorRoom, NeighborhoodWall
 else:
-    from delivery import DeliveryContract, DeliveryStop, SHOP_TOWN_ROADS, SHOP_TOWN_SIZE, SHOP_TOWN_WALLS
+    from delivery import (DeliveryContract, DeliveryStop, SHOP_TOWN_ROADS, SHOP_TOWN_SIZE,
+                         SHOP_TOWN_WALLS, truck_cargo_position)
     from delivery_layouts import DeliveryLayout, InteriorRoom, NeighborhoodWall
 
 
@@ -43,7 +45,8 @@ RETURN_CROSSING_ZOMBIE_POSITION = (3630, 1995)
 RETURN_CROSSING_PATROL = ((3330, 1440), (3330, 1250))
 
 _TRUCK = (2290, 917)
-_PICKUP = (2290, 951)
+_PICKUP = truck_cargo_position(_TRUCK)
+_RETURN_POINT = (2290, 951)
 _SHELTER = InteriorRoom(4250, 1880, 150, 146, 88, 68)
 _DELIVERY = DeliveryStop("대피소 보급실", (4325, 1970))
 _AREA = (1730, 810, 4540, 2470)
@@ -56,7 +59,7 @@ DETOUR_ROUTE = (*_APPROACH, (3725, 2075), *WAREHOUSE_METAL_PATH, *_SHELTER_ROUTE
 PRY_ROUTE = (*_APPROACH, (3690, 1918), PRY_POSITION, (3805, 1945), (3805, 1850), *_SHELTER_ROUTE)
 RETURN_CONNECTOR = ((4185, 1760), (3830, 1330), (3750, 1330))
 RETURN_ROUTE = (_DELIVERY.position, (4325, 1850), (4185, 1850), *RETURN_CONNECTOR,
-                (2600, 1330), (2600, 951), _PICKUP)
+                (2600, 1330), (2600, 951), _RETURN_POINT)
 
 _west, _south, _east, _north = _AREA
 _BOUNDARY = (
@@ -92,7 +95,7 @@ ONE_WAY_CONTRACT = DeliveryContract(
     "막힌 도로", "대피소 보급실에 택배를 전달하고 출발 트럭으로 복귀", "보통",
     _DELIVERY.position, ((2660, 1050), (2840, 1520), (3220, 1780), RETURN_CROSSING_ZOMBIE_POSITION,
                          WAREHOUSE_WATCH_POSITION),
-    (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, return_point=_PICKUP, truck_position=_TRUCK, number=1,
+    (_DELIVERY,), player_start=(2315, 951), pickup=_PICKUP, return_point=_RETURN_POINT, truck_position=_TRUCK, number=1,
     weapon_pickup=(3690, 1918),
     layout=DeliveryLayout(
         "neighborhood/shop-ground.png", SHOP_TOWN_ROADS, _WALLS,

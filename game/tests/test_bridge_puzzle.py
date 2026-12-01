@@ -70,7 +70,7 @@ class BridgePuzzleTests(unittest.TestCase):
         crossing = (puzzle.panel_position, (2545, 1403))
         second_stop = world.contract.stops[1].position
         self.collect_parcels()
-        bypass = (second_stop, (2750, 1422), (2750, 987), (2285, 987), world.pickup)
+        bypass = (second_stop, (2750, 1422), (2750, 987), (2285, 987), world.contract.return_point)
         self.assertFalse(can_walk_direct(*crossing, world.walls))
         self.assertTrue(all(can_walk_direct(a, b, world.walls) for a, b in zip(bypass, bypass[1:])))
 
@@ -85,7 +85,7 @@ class BridgePuzzleTests(unittest.TestCase):
         self.assertTrue(world.rotate_bridge_tile(2))
         self.assertTrue(puzzle.bridge_down)
         self.assertTrue(can_walk_direct(*crossing, world.walls))
-        shortcut = (second_stop, (2545, 1328), (2608, 1280), (2608, 1000), (2290, 980), world.pickup)
+        shortcut = (second_stop, (2545, 1328), (2608, 1280), (2608, 1000), (2290, 980), world.contract.return_point)
         self.assertTrue(all(can_walk_direct(a, b, world.walls) for a, b in zip(shortcut, shortcut[1:])))
         self.assertFalse(puzzle.panel_open)
 

@@ -25,6 +25,10 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
                                                   moving=False, damaged=False))
         self.assertTrue(world.update_interaction(0.01, held=True, pressed=False, moving=False, damaged=False))
 
+    def collect_parcels(self, world):
+        world.player.x, world.player.y = world.pickup
+        self.hold(world, "pickup", 0.50)
+
     def test_active_contract_numbers_and_layout_reset(self):
         self.assertEqual(tuple(PLAYABLE_CONTRACTS), (1, 2, 3, 4))
         world = self.select(1)
@@ -107,7 +111,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
                                     for approach in approaches for a, b in zip(approach, approach[1:])))
                 self.assertTrue(any(zombie.patrol_points == SHOP_TRUCK_PATROL for zombie in world.zombies))
                 self.assertIsNone(world.last_delivered_stop)
-                self.hold(world, "pickup", 0.50)
+                self.collect_parcels(world)
                 for stop in order:
                     world.player.x, world.player.y = stop.position
                     self.hold(world, "deliver", 1.00)
@@ -145,7 +149,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
             with self.subTest(west_detour=detour):
                 world = self.select(3)
                 self.assertTrue(world.skip_route_sequence())
-                self.hold(world, "pickup", 0.50)
+                self.collect_parcels(world)
                 stop, = world.contract.stops
                 layout = world.contract.layout
                 self.assertTrue(layout.interior.contains(stop.position))
@@ -155,7 +159,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
                 approach = (1000, 185)
                 direct = ((1000, 345), (1000, layout.interior.y - 70))
                 access = layout.detour_routes[0] if detour else direct
-                for point in (approach, *access, stop.position):
+                for point in ((world.pickup[0], approach[1]), approach, *access, stop.position):
                     sneak_to(world, point)
                 self.hold(world, "deliver", 1.00)
                 self.assertTrue(world.returning)
@@ -185,7 +189,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
                         overlaps_lane = (wall.x < x + width and wall.x + wall.width > 2 * parked_x - x
                                          and wall.y < y + depth and wall.y + wall.depth > y)
                         self.assertFalse(overlaps_lane)
-                    self.hold(world, "pickup", 0.50)
+                    self.collect_parcels(world)
                     self.assertFalse(world.can_board_truck())
                     stops = world.contract.stops[::-1] if reverse else world.contract.stops
                     self.assertEqual(len(stops), 2)
@@ -208,7 +212,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
     def test_repair_gate_opens_a_shortcut_and_emits_noise_across_the_partition(self):
         world = self.select(1)
         world.skip_route_sequence()
-        self.hold(world, "pickup", 0.50)
+        self.collect_parcels(world)
         origin, beyond_gate = (980, 575), (980, 650)
         self.assertFalse(can_walk_direct(origin, beyond_gate, world.walls))
         self.assertTrue(find_route(origin, beyond_gate, world.walls, world.world_size))
@@ -229,7 +233,7 @@ class IndependentDeliveryLayoutsTests(unittest.TestCase):
     def test_warehouse_broadcast_draws_guards_off_the_lane_and_preserves_detour(self):
         world = self.select(2)
         world.skip_route_sequence()
-        self.hold(world, "pickup", 0.50)
+        self.collect_parcels(world)
         world.player.x, world.player.y = 790, 457
         speaker = world.bus_speaker_position
         self.assertTrue(any(wall_blocks(world.bus_switch_position, speaker, wall) for wall in world.walls))
