@@ -17,7 +17,7 @@ PowerShell에서 창 모드로 실행할 경우
 ## 최종 검수 자료
 
 - [3차 발표자료](presentation/3차/Dead_Route_3차발표.pptx) · [실제 게임 시연](presentation/3차/Dead_Route_시연.mp4)
-- [Git 감사 보고서](git-audit-report.html) · [개발·검수 기록](plans/weekly-development-log.md)
+- [Git 감사 보고서](3차발표/git-audit-report.html) · [개발·검수 기록](plans/weekly-development-log.md)
 
 GitHub에서 감사 보고서의 **Download raw file**을 눌러 HTML을 내려받은 뒤 열면 일별 그래프와 커밋 이력을 볼 수 있습니다. 집계는 게임 검증을 마친 `6a1578f` 기준입니다.
 

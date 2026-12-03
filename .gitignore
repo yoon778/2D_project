@@ -19,3 +19,13 @@ Thumbs.db
 
 # Course-reference PDFs remain local unless their upload is requested.
 *.pdf
+
+# Claude Code Game Studios local state
+.claude/settings.local.json
+.claude/agent-memory/
+.claude/worktrees/
+CLAUDE.local.md
+project.local.yaml
+production/session-logs/
+production/session-state/
+.scratch/
